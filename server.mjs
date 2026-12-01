@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
 import {readFile,writeFile} from 'node:fs/promises';
 import {openStore} from './lib/store.mjs';
-import {createFiles,MAX_BYTES} from './lib/media.mjs';
+import {createFiles,MAX_BYTES,MAX_PIXELS} from './lib/media.mjs';
 import {houseImages,cleanFolio} from './lib/folio.mjs';
 
 const root=fileURLToPath(new URL('.',import.meta.url));
@@ -97,7 +97,7 @@ const route=async(req,res)=>{
   if(m==='POST'&&p==='/api/admin/upload'){
     const name=str(url.searchParams.get('title')||'未命名作品',120,true);
     const bytes=await body(req,MAX_BYTES),id=randomUUID();let dims;
-    try{dims=await createFiles(store.media,id,bytes,get('site').live.signature)}catch{fail(422,'图片处理失败。支持单帧 JPG、PNG、WebP，限制为 36 MiB、6400 万像素，短边至少 64 像素。')}
+    try{dims=await createFiles(store.media,id,bytes,get('site').live.signature)}catch{fail(422,`图片处理失败。支持单帧 JPG、PNG、WebP，限制为 ${MAX_BYTES / 1024 ** 2} MiB、${MAX_PIXELS / 10_000} 万像素，短边至少 64 像素。`)}
     add(id,'photo',{...dims,title:name,location:'',alt:name,notes:'',credit:'',source:'',license:'',demo:false});return send(201,{id});
   }
   if(m==='POST'&&p==='/api/admin/collections'){const v=await json(req),id=randomUUID();add(id,'collection',clean('collection',v));return send(201,{id})}

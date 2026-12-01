@@ -41,10 +41,18 @@ export function mountExhibition(view,data,workUrl) {
   const studies=f.details.map((c,i)=>c.visible?study(c,i):'').join('');
   const gallery=collections.map(c=>photos.find(p=>p.id===(c.photos.includes(c.cover)?c.cover:c.photos[0]))).filter(Boolean);
   const first=photoUrl(f.heroImage,available,'lakeside');
-  const slides=[{src:first,href:available.has(f.heroImage)?workUrl(f.heroImage):'#/works'},...gallery.filter(p=>p.id!==f.heroImage).map(p=>({src:media(p.id,'cover'),href:workLink(p),alt:p.alt}))];
+  const slides=[{src:first,href:available.has(f.heroImage)?workUrl(f.heroImage):'#/works',alt:photos.find(p=>p.id===f.heroImage)?.alt || ''}];
+  const second=f.secondHeroImage;
+  if(second && second!==f.heroImage && (backgrounds.includes(second)||available.has(second))){
+    const photo=photos.find(p=>p.id===second);
+    slides.push({src:photoUrl(second,available,'lakeside'),href:photo?workLink(photo):'#/works',alt:photo?.alt || ''});
+  }
+  for(const photo of gallery){
+    if(photo.id!==f.heroImage && photo.id!==second)slides.push({src:media(photo.id,'cover'),href:workLink(photo),alt:photo.alt});
+  }
   view.innerHTML=`<div class="exhibition">
     <section class="opening" aria-label="开篇影像" aria-roledescription="轮播" style="--focus:${Number(f.focus)}%">
-      <div class="opening-frames"><img class="opening-img hero-img" fetchpriority="high" alt="" src="${first}"></div>
+      <div class="opening-frames"><img class="opening-img hero-img" fetchpriority="high" alt="${e(slides[0].alt)}" src="${first}"></div>
       <div class="opening-copy"><div class="title-slip"><p class="above-title">${e(f.eyebrow)}</p><h1>${e(f.title)}</h1><p class="below-title">${e(f.subtitle)}</p></div></div>
       <div class="opening-foot"><a class="enter" href="${slides[0].href}">观影 ${icon('arrow',15)}</a><p>${e(f.inscription)}</p>
       <div class="folio-pager"><button data-slide="-1" aria-label="上一张精选作品">${icon('left',15)}</button><span aria-live="polite">01 / ${num(slides.length)}</span><button data-slide="1" aria-label="下一张精选作品">${icon('right',15)}</button></div></div>

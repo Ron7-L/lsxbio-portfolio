@@ -27,7 +27,7 @@ function editor(){
  if(tab==='photos'||tab==='collections'){
    const list=all(tab==='photos'?'photo':'collection');r=get(selection[tab])||list[0];selection[tab]=r?.id;
    const picker=tab==='photos'?photoLibraryMarkup():'';
-   pre=(tab==='photos'?'<form id="upload" class="upload"><label>批量上传照片<input name="files" type="file" accept="image/jpeg,image/png,image/webp" multiple required></label><span class="note">上传后自动加水印，并保存为草稿。</span> <button>上传</button></form>':'<button id="new-collection">新建系列</button>')+picker+'<label>当前编辑<select id="choose">'+options(list,r?.id)+'</select></label>';
+   pre=(tab==='photos'?'<form id="upload" class="upload"><label>批量上传照片<input name="files" type="file" accept="image/jpeg,image/png,image/webp" multiple required></label><span class="note">每张最多 36 MiB、1.28 亿像素。上传后自动加水印，并保存为草稿。</span> <button>上传</button></form>':'<button id="new-collection">新建系列</button>')+picker+'<label>当前编辑<select id="choose">'+options(list,r?.id)+'</select></label>';
  }else r=get(tab);
  const d=r?.draft;let fields='', readFolio;
  if(d&&tab==='folio')fields='<div class="folio-config"></div>';
