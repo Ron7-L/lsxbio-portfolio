@@ -10,6 +10,7 @@ body{margin:0;padding:0 clamp(6px,2.4vw,40px) 12px;font-family:"Segoe UI","Micro
 .top nav{gap:clamp(16px,2vw,32px)}.top nav a{color:#eee8da;font-size:12px}.top nav a.active{font-weight:500;color:var(--gold)}.top nav a.active:after{bottom:-5px;height:1px;background:var(--gold)}
 .opening{touch-action:pan-y pinch-zoom;height:clamp(410px,43vw,690px);position:relative;overflow:hidden;isolation:isolate;background:#26372e}
 .opening-frames{position:absolute;inset:-4px;z-index:-2;translate:var(--shift-x,0) var(--shift-y,0);transition:translate .45s ease-out}
+.opening-foot p{grid-column:2}
 .opening-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% var(--focus,53%);filter:saturate(.86)}
 .opening:after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(180deg,#07110e20,transparent 35%,#0713100c 64%,#05130fd6)}
 .opening-copy{position:absolute;inset:8% 5% 3%;display:grid;place-items:center;pointer-events:none;text-align:center}

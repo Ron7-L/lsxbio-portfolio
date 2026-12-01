@@ -16,8 +16,15 @@ export function mountFolioEditor(form, value, entries) {
     if(selected&&!items.some(item=>item[0]===selected))items.push([selected,'当前未展示，发布页使用备用内容']);
     return `<label>${label}<select data-key="${key}">${options(items,selected)}</select></label>`;
   }
-  function picture(key,selected,label='展示图片',defaults=[]){
-    return `<div class="folio-picture">${select(key,label,[...defaults,...Object.entries(house).map(([k,v])=>[k,'设计底图 · '+v]),...photos.map(p=>[p.id,p.live.title])],selected)}<img alt="选图预览" loading="lazy"></div>`;
+  const cardImages=[...Object.entries(house).map(([k,v])=>[k,'设计底图 · '+v]),...photos.map(p=>[p.id,p.live.title])];
+  const heroImages=[['','跟随系列封面顺序'],...photos.filter(p=>p.live.demo===false).map(p=>[p.id,p.live.title])];
+  function picture(key,selected,label='展示图片',items=cardImages){
+    return `<div class="folio-picture">${select(key,label,[...items],selected)}<img alt="选图预览" loading="lazy"></div>`;
+  }
+  function heroPicture(key,label){
+    const id=value[key];
+    const uploaded=entries.some(p=>p.id===id && p.kind==='photo' && p.draft.demo===false);
+    return picture(key,uploaded?id:'',label,heroImages);
   }
   function targets(val) {
     return select('target','点击后前往',[['','跟随现有编排'],...series.map(r=>[r.id,'系列 · '+r.live.title]),...photos.map(r=>[r.id,'作品 · '+r.live.title])],val);
@@ -33,8 +40,8 @@ export function mountFolioEditor(form, value, entries) {
   }
   const el=form.querySelector('.folio-config');
   el.innerHTML=`<fieldset><legend>首屏题字</legend><div class="folio-fields" data-fields>
-    ${picture('heroImage',value.heroImage,'轮播首图')}
-    ${picture('secondHeroImage',value.secondHeroImage || '','轮播第二张',[['','跟随系列顺序']])}
+    ${heroPicture('heroImage','轮播首图')}
+    ${heroPicture('secondHeroImage','轮播第二张')}
     <label>首图裁切中心（上下）<input data-key="focus" type="range" min="0" max="100" value="${value.focus}"><output>${value.focus}%</output></label>
     ${field('eyebrow','眉题',value.eyebrow,40)}${field('title','主标题',value.title,32,true)}
     ${field('subtitle','副题',value.subtitle,60)}${field('inscription','底部题记',value.inscription,30)}
