@@ -1,0 +1,123 @@
+import http from 'node:http';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
+import {readFile,writeFile} from 'node:fs/promises';
+import {openStore} from './lib/store.mjs';
+import {createFiles,MAX_BYTES} from './lib/media.mjs';
+import {houseImages,cleanFolio} from './lib/folio.mjs';
+
+const root=fileURLToPath(new URL('.',import.meta.url));
+const port=Number(process.env.PORT||8787);
+const origin='http://127.0.0.1:'+port;
+const storage=process.env.PORTFOLIO_DATA||path.join(root,'.local');
+const store=await openStore(root,storage);
+const {db,get,add,pref,setPref}=store;
+const passFile=path.join(storage,'admin-password.txt');
+try {await writeFile(passFile,randomBytes(18).toString('base64url'),{flag:'wx',mode:0o600})} catch(e){if(e.code!=='EEXIST')throw e}
+const salt=randomBytes(16);
+const pass=scryptSync((await readFile(passFile,'utf8')).trim(),salt,32);
+const sessions=new Map(),limits=new Map();
+setInterval(()=>{const t=Date.now();for(const [k,v] of sessions)if(v<t)sessions.delete(k);for(const [k,v] of limits)if(v.end<t)limits.delete(k)},300000).unref();
+const fail=(code,msg)=>{throw Object.assign(new Error(msg),{status:code})};
+function throttle(key,count,windowMs){
+  const t=Date.now();let r=limits.get(key);if(!r||r.end<t){r={count:0,end:t+windowMs};limits.set(key,r)}
+  if(++r.count>count)fail(429,'操作较频繁，请稍后再试。');
+}
+async function body(req,max){
+  const parts=[];let size=0;for await(const c of req){size+=c.length;if(size>max)fail(413,'文件或表单超出大小限制。');parts.push(c)}return Buffer.concat(parts)
+}
+async function json(req){try{return JSON.parse(await body(req,196608))}catch(e){if(e.status)throw e;fail(400,'表单格式不正确。')}}
+function str(v,max,required=false){if(typeof v!=='string'||v.length>max||(required&&!v.trim()))fail(400,'请检查必填项或文字长度。');return v.trim()}
+function ids(v,kind){if(!Array.isArray(v)||v.length>3000||new Set(v).size!==v.length||v.some(id=>typeof id!=='string'||get(id)?.kind!==kind))fail(400,'引用的内容无效或重复。');return v}
+function clean(kind,v,old={}){
+  if(!v||typeof v!=='object')fail(400,'缺少表单内容。');
+  switch(kind){
+  case 'folio':return cleanFolio(v,{str,get,fail});
+  case 'site':return {name:str(v.name,60,true),about:str(v.about,3000),signature:str(v.signature,60,true),copyright:str(v.copyright,100,true),contact:str(v.contact,160)};
+  case 'photo':{
+    const taken = str(v.taken ?? old.taken ?? '',7);
+    if(taken && !/^\d{4}-(0[1-9]|1[0-2])$/.test(taken)) fail(400,'拍摄年月格式应为 YYYY-MM。');
+    return {...old,title:str(v.title,120,true),location:str(v.location,160),notes:str(v.notes,5000),alt:str(v.alt,300),...(taken || old.taken ? {taken} : {})};
+  }
+  case 'layout':return {collections:ids(v.collections,'collection')};
+  case 'collection':{const photos=ids(v.photos,'photo');if(v.cover&&!photos.includes(v.cover))fail(400,'封面必须属于当前系列。');return {title:str(v.title,100,true),intro:str(v.intro,1500),photos,cover:v.cover||photos[0]||''}}
+  }
+  fail(400,'未知模块。');
+}
+const publicFiles=new Map([['/','index.html'],['/admin','admin.html'],['/admin/','admin.html'],['/app.js','app.js'],['/admin.js','admin.js'],['/shared.js','shared.js'],['/styles.css','styles.css'],['/admin.css','admin.css'],['/favicon.svg','favicon.svg']]);
+publicFiles.set('/library.js','library.js');
+for(const name of ['exhibition.js','folio-editor.js','exhibition.css'])publicFiles.set('/'+name,name);
+for(const name of ['MaShanZheng-Regular.ttf','inscriptions.woff2','OFL.txt'])publicFiles.set('/fonts/'+name,'fonts/'+name);
+publicFiles.set('/folio/credits.json','folio/credits.json');
+for(const name of houseImages)publicFiles.set('/folio/'+name+'.jpg','folio/'+name+'.jpg');
+const types={html:'text/html; charset=utf-8',js:'application/javascript; charset=utf-8',css:'text/css; charset=utf-8',svg:'image/svg+xml'};
+Object.assign(types,{jpg:'image/jpeg',woff2:'font/woff2',ttf:'font/ttf',txt:'text/plain; charset=utf-8',json:'text/plain; charset=utf-8'});
+const route=async(req,res)=>{
+ const url=new URL(req.url,origin),p=url.pathname,m=req.method;
+ const send=(code,data,ctype='application/json; charset=utf-8',extra={})=>{res.writeHead(code,{'Content-Type':ctype,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",...extra});res.end(m==='HEAD'?undefined:ctype.startsWith('application/json')?JSON.stringify(data):data)};
+ try{
+  if(!['localhost:'+port,'127.0.0.1:'+port].includes(req.headers.host))fail(403,'此服务仅支持本机地址。');
+  if(!['GET','HEAD'].includes(m)&&!['http://'+req.headers.host].includes(req.headers.origin))fail(403,'请求来源无效。');
+  if((m==='GET'||m==='HEAD')&&publicFiles.has(p)){const file=publicFiles.get(p);return send(200,await readFile(path.join(root,'public',file)),types[file.split('.').pop()])}
+  const token=(req.headers.cookie||'').match(/(?:^|;\s*)lsx_session=([a-f0-9]+)/)?.[1];
+  const auth=(sessions.get(token)||0)>Date.now();
+  if(m==='GET'&&p==='/api/catalog')return send(200,store.catalog());
+  const media=p.match(/^\/media\/([\w-]+)\/(thumb|cover|full)$/);
+  if(media&&(m==='GET'||m==='HEAD')){
+    const entry=get(media[1]);if(entry?.kind!=='photo'||(!entry.live&&!auth))fail(404,'作品未公开。');
+    return send(200,await readFile(path.join(store.media,entry.id,media[2]+'.jpg')),'image/jpeg');
+  }
+  if(p==='/api/login'&&m==='POST'){
+    throttle('login',25,60000);const v=await json(req);if(typeof v.password!=='string'||v.password.length>300||!timingSafeEqual(pass,scryptSync(v.password,salt,32)))fail(401,'口令不正确。');
+    const t=randomBytes(32).toString('hex');sessions.set(t,Date.now()+8*3600000);
+    return send(200,{ok:true},undefined,{'Set-Cookie':'lsx_session='+t+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800'});
+  }
+  if(p==='/api/logout'&&m==='POST'){sessions.delete(token);return send(200,{ok:true},undefined,{'Set-Cookie':'lsx_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'})}
+  const message=p.match(/^\/api\/photos\/([\w-]+)\/comments$/);
+  if(message){const photo=message[1];if(get(photo)?.kind!=='photo'||!get(photo).live)fail(404,'作品未公开。');
+    if(m==='GET')return send(200,db.prepare("SELECT id,name,body FROM messages WHERE photo=? AND status='approved' ORDER BY created DESC LIMIT 100").all(photo));
+    if(m==='POST'){if(!pref('discussion',true)||!pref('discussion:'+photo,true))fail(403,'该作品暂时关闭留言。');throttle('comment:'+req.socket.remoteAddress,5,60000);
+      const v=await json(req),name=str(v.name,24)||'访客',text=str(v.body,160,true);
+      if(db.prepare('SELECT 1 FROM messages WHERE photo=? AND body=? AND created>?').get(photo,text,Date.now()-300000))fail(409,'这条留言已提交。');
+      db.prepare('INSERT INTO messages VALUES(?,?,?,?,?,?)').run(randomUUID(),photo,name,text,'pending',Date.now());return send(201,{ok:true});
+    }}
+  if(m==='POST'&&p==='/api/report'){throttle('report',10,60000);const v=await json(req);db.prepare("UPDATE messages SET status='reported' WHERE id=? AND status='approved'").run(str(v.id,80));return send(200,{ok:true})}
+  if(!p.startsWith('/api/admin'))fail(404,'页面不存在。');
+  if(!auth)fail(401,'请使用本机管理口令登录。');
+  if(m==='GET'&&p==='/api/admin/preview'){
+    const entry=get(url.searchParams.get('id')||'');
+    if(!entry || !['photo','collection','folio'].includes(entry.kind)) fail(404,'预览内容不存在。');
+    return send(200,store.catalog(entry));
+  }
+  if(m==='GET'&&p==='/api/admin'){
+    const entries=store.rows().filter(r=>r.kind!=='ads');
+    return send(200,{entries,discussion:pref('discussion',true),closed:entries.filter(r=>r.kind==='photo'&&!pref('discussion:'+r.id,true)).map(r=>r.id),messages:db.prepare('SELECT * FROM messages ORDER BY created DESC LIMIT 500').all()});
+  }
+  if(m==='POST'&&p==='/api/admin/upload'){
+    const name=str(url.searchParams.get('title')||'未命名作品',120,true);
+    const bytes=await body(req,MAX_BYTES),id=randomUUID();let dims;
+    try{dims=await createFiles(store.media,id,bytes,get('site').live.signature)}catch{fail(422,'图片处理失败。支持单帧 JPG、PNG、WebP，限制为 36 MiB、6400 万像素，短边至少 64 像素。')}
+    add(id,'photo',{...dims,title:name,location:'',alt:name,notes:'',credit:'',source:'',license:'',demo:false});return send(201,{id});
+  }
+  if(m==='POST'&&p==='/api/admin/collections'){const v=await json(req),id=randomUUID();add(id,'collection',clean('collection',v));return send(201,{id})}
+  if(m==='POST'&&p==='/api/admin/discussion'){const v=await json(req);if(v.id&&get(v.id)?.kind!=='photo')fail(400,'作品不存在。');setPref(v.id?'discussion:'+v.id:'discussion',v.enabled===true);return send(200,{ok:true})}
+  if(m==='POST'&&p==='/api/admin/moderate'){const v=await json(req);if(!['approved','rejected'].includes(v.status))fail(400,'审核状态无效。');db.prepare('UPDATE messages SET status=? WHERE id=?').run(v.status,str(v.id,80));return send(200,{ok:true})}
+  const edit=p.match(/^\/api\/admin\/entries\/([\w-]+)$/);
+  if(m==='POST'&&edit){const v=await json(req),r=get(edit[1]);if(!r || r.kind==='ads')fail(404,'内容不存在。');if(v.rev!==r.rev)fail(409,'内容已在其他窗口更新，请刷新后重试。');
+    if(!['draft','publish','hide'].includes(v.action))fail(400,'操作无效。');if(v.action==='hide'&&!['collection','photo'].includes(r.kind))fail(400,'此模块不支持下架。');
+    const draft=clean(r.kind,v.value,r.draft);
+    if(r.kind==='collection'&&v.action==='publish'&&(!draft.photos.length||draft.photos.some(id=>!get(id).live)))fail(400,'请先发布所选作品，再发布系列。');
+    const live=v.action==='draft'?r.live:v.action==='publish'?draft:null;
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      db.prepare('UPDATE entries SET draft=?,live=?,rev=rev+1 WHERE id=?').run(JSON.stringify(draft),live?JSON.stringify(live):null,r.id);
+      if(r.kind==='collection'&&v.action==='publish'&&!r.live){const layout=get('layout');const append=o=>({collections:[...new Set([...o.collections,r.id])]});db.prepare('UPDATE entries SET draft=?,live=?,rev=rev+1 WHERE id=?').run(JSON.stringify(append(layout.draft)),JSON.stringify(append(layout.live)),layout.id)}
+      db.exec('COMMIT');
+    }catch(e){db.exec('ROLLBACK');throw e}
+    return send(200,{ok:true});
+  }
+  fail(404,'接口不存在。');
+ }catch(e){if(!e.status)console.error(e);if(!res.headersSent)send(e.status||500,{error:e.status?e.message:'服务暂时不可用。'})}
+};
+http.createServer(route).listen(port,'127.0.0.1',()=>console.log('Portfolio: '+origin+'\nAdmin: '+origin+'/admin\nPassword file: '+passFile));

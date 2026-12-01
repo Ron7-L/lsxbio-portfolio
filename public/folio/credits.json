@@ -1,0 +1,36 @@
+{
+  "lakeside.jpg": {
+    "title": "晨光里的湖畔木台",
+    "credit": "OpenAI 图像生成工具",
+    "description": "用于首页排版的生成示意图，非摄影师实拍。",
+    "generated": true
+  },
+  "garden.jpg": {
+    "title": "苏州拙政园",
+    "credit": "Emma Yang",
+    "source": "https://unsplash.com/photos/rhVkUFdBPrY",
+    "license": "Unsplash License",
+    "licenseUrl": "https://unsplash.com/license"
+  },
+  "court.jpg": {
+    "title": "庭院",
+    "credit": "Zhen Yao",
+    "source": "https://unsplash.com/photos/5RfS7t2Fv6w",
+    "license": "Unsplash License",
+    "licenseUrl": "https://unsplash.com/license"
+  },
+  "water.jpg": {
+    "title": "山湖的倒影",
+    "credit": "Hanna Lazar",
+    "source": "https://unsplash.com/photos/vzlP5XLvclA",
+    "license": "Unsplash License",
+    "licenseUrl": "https://unsplash.com/license"
+  },
+  "wood.jpg": {
+    "title": "若山农场竹林",
+    "credit": "Marek Piwnicki",
+    "source": "https://unsplash.com/photos/RAUGWx0TOu4",
+    "license": "Unsplash License",
+    "licenseUrl": "https://unsplash.com/license"
+  }
+}
