@@ -12,7 +12,10 @@ function workUrl(id, collectionId) {
  if(previewId)params.set('preview',previewId);
  return pathTo('photo',id)+(params.size?'?'+params:'');
 }
-function photoCard(p, collectionId=''){return '<a class="workcard" href="'+workUrl(p.id,collectionId)+'"><div class="cardimage"><img loading="lazy" alt="'+e(p.alt)+'" src="'+media(p.id)+'"></div><h3>'+e(p.title)+'</h3><span>'+e(p.location||p.credit)+'</span></a>'}
+function photoCard(p, collectionId=''){
+ const caption=collectionId && !p.demo && p.notes ? '<p class="photo-caption">'+e(p.notes)+'</p>' : '';
+ return '<a class="workcard" href="'+workUrl(p.id,collectionId)+'"><div class="cardimage"><img loading="lazy" alt="'+e(p.alt)+'" src="'+media(p.id)+'"></div><h3>'+e(p.title)+'</h3><span>'+e(p.location||p.credit)+'</span>'+caption+'</a>';
+}
 function works(){
  const c=data.collections.find(x=>x.id===filter);
  view.innerHTML='<section class="inner">'+pageHead('全部作品','Photographs')+'<div class="filters">'+[{id:'all',title:'全部'},...data.collections].map(x=>'<button data-filter="'+e(x.id)+'" aria-pressed="'+(filter===x.id)+'">'+e(x.title)+'</button>').join('')+'</div><div class="workgrid">'+(c?c.photos.map(photo):data.photos).map(p=>photoCard(p,c?.id)).join('')+'</div></section>';

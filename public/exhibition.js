@@ -40,6 +40,7 @@ export function mountExhibition(view,data,workUrl) {
   const plates=f.plates.map((c,i)=>c.visible?panel(c,i):'').join('');
   const studies=f.details.map((c,i)=>c.visible?study(c,i):'').join('');
   const gallery=collections.map(c=>photos.find(p=>p.id===(c.photos.includes(c.cover)?c.cover:c.photos[0]))).filter(Boolean);
+  const heroSeries=collections.find(c=>c.photos.includes(f.heroImage));
   const first=photoUrl(f.heroImage,available,'lakeside');
   const slides=[{src:first,href:available.has(f.heroImage)?workUrl(f.heroImage):'#/works',alt:photos.find(p=>p.id===f.heroImage)?.alt || ''}];
   const second=f.secondHeroImage;
@@ -53,7 +54,8 @@ export function mountExhibition(view,data,workUrl) {
   view.innerHTML=`<div class="exhibition">
     <section class="opening" aria-label="开篇影像" aria-roledescription="轮播" style="--focus:${Number(f.focus)}%">
       <div class="opening-frames"><img class="opening-img hero-img" fetchpriority="high" alt="${e(slides[0].alt)}" src="${first}"></div>
-      <div class="opening-copy"><div class="title-slip"><p class="above-title">${e(f.eyebrow)}</p><h1>${e(f.title)}</h1><p class="below-title">${e(f.subtitle)}</p></div></div>
+      <div class="opening-copy"><div class="title-slip"><p class="above-title">${e(f.eyebrow)}</p><h1>${e(f.title)}</h1><p class="below-title">${e(f.subtitle)}</p>
+        ${heroSeries ? `<a class="hero-series" href="${seriesLink(heroSeries)}">浏览全组 · ${heroSeries.photos.length} 幅 ${icon('arrow',13)}</a>` : ''}</div></div>
       <div class="opening-foot"><a class="enter" href="${slides[0].href}">观影 ${icon('arrow',15)}</a><p>${e(f.inscription)}</p>
       <div class="folio-pager"><button data-slide="-1" aria-label="上一张精选作品">${icon('left',15)}</button><span aria-live="polite">01 / ${num(slides.length)}</span><button data-slide="1" aria-label="下一张精选作品">${icon('right',15)}</button></div></div>
     </section>
