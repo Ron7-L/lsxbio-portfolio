@@ -42,6 +42,7 @@ export function mountFolioEditor(form, value, entries) {
   el.innerHTML=`<fieldset><legend>首屏题字</legend><div class="folio-fields" data-fields>
     ${heroPicture('heroImage','轮播首图')}
     ${heroPicture('secondHeroImage','轮播第二张')}
+    ${heroPicture('thirdHeroImage','轮播第三张')}
     <label>首图裁切中心（上下）<input data-key="focus" type="range" min="0" max="100" value="${value.focus}"><output>${value.focus}%</output></label>
     ${field('eyebrow','眉题',value.eyebrow,40)}${field('title','主标题',value.title,32,true)}
     ${field('subtitle','副题',value.subtitle,60)}${field('inscription','底部题记',value.inscription,30)}

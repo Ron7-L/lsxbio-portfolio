@@ -40,7 +40,7 @@ export function mountExhibition(view,data,workUrl) {
   const plates=f.plates.map((c,i)=>c.visible?panel(c,i):'').join('');
   const studies=f.details.map((c,i)=>c.visible?study(c,i):'').join('');
   const covers=collections.map(c=>c.photos.includes(c.cover)?c.cover:c.photos[0]);
-  const orderedIds=new Set([f.heroImage,f.secondHeroImage,...covers]);
+  const orderedIds=new Set([f.heroImage,f.secondHeroImage,f.thirdHeroImage,...covers]);
   const uploads=new Map(photos.filter(p=>p.demo===false).map(p=>[p.id,p]));
   const slides=[...orderedIds].map(id=>uploads.get(id)).filter(Boolean);
   const first=slides[0];
