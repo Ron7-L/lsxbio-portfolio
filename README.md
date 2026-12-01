@@ -18,3 +18,15 @@
 `public/` 为模块化前台和管理表单。共享内容存储与图像管线分别在 `lib/store.mjs`、`lib/media.mjs`，HTTP 入口为 `server.mjs`。本地运行时使用 Node、SQLite、Sharp 与私有文件目录。未来接入现有 Cloudflare Worker 时，需将存储、身份认证与图片处理替换为对应云服务。此目录不可直接整体部署到公开静态托管。
 
 初始照片为授权样片，并非站主原创。原作者、许可与来源在作品详情和 `fixtures/catalog.json` 中。上传自己的作品后，可在作品库下架样片。
+
+## GitHub 版本管理
+
+`main` 保存已合并的版本，标签 `baseline-2026-12-01` 指向摄影站首次归档的提交。本机管理端的入口是 `server.mjs`。正式站的访客页面和水印照片在 `cloudflare/assets/`，Worker 入口是 `cloudflare/worker.mjs`。
+
+每次改版先更新本机的 `main`，再新建分支。把改动提交并推送到 GitHub 后，发起 Pull Request（合并请求），在 `Files changed` 中核对差异，确认后合并到 `main`。正式域名通过 Cloudflare 单独发布。
+
+在仓库目录运行以下命令，可以查看从首次归档到当前主分支的说明改动。
+
+```shell
+git diff baseline-2026-12-01..main -- README.md
+```
