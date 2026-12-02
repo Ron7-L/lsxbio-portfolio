@@ -67,7 +67,7 @@ export function mountPhotoLibrary(host, photos, collections, activeId, onSelect)
     draw();
   }
   search.oninput = state.onchange = series.onchange = filter;
-  host.querySelector('#clear-filters').onclick = () => {search.value=state.value=series.value='';filter()};
+  host.querySelector('#clear-filters').onclick = () => {search.value=state.value=series.value='';state.dispatchEvent(new Event('change'));series.dispatchEvent(new Event('change'))};
   grid.onclick = ev => {const button=ev.target.closest('[data-photo]');if(button)onSelect(button.dataset.photo)};
   pager.onclick = ev => {const button=ev.target.closest('[data-step]');if(button){filters.page+=Number(button.dataset.step);draw()}};
   draw();
