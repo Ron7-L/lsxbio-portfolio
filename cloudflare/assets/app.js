@@ -1,3 +1,4 @@
+import {applyType} from './composition.js';
 import {mountExhibition} from './exhibition.js';
 import {api,esc as e,media,num,icon} from './shared.js';
 const $=s=>document.querySelector(s),view=$('#view'),light=$('#light');
@@ -62,6 +63,7 @@ async function route(){
  document.title=(name==='photo'?photo(id)?.title:name==='series'?data.collections.find(c=>c.id===id)?.title:name==='about'?'关于':'自然风光摄影')+' · '+data.site.name;
  if(name==='photo')await detail(id,g,params.get('series'));else if(name==='works')works();else if(name==='series')series(id);else if(name==='about')about();else if(!name)mountExhibition(view,data,workUrl);else missing();
  if(g===generation){
+   if(name)applyType(view,'inner',data.folio?.textStyles?.inner);
    if(previewId){const banner=document.createElement('aside');banner.className='preview-label';banner.textContent='站主预览 · 已保存的草稿';view.prepend(banner)}
    window.scrollTo(0,0);
  }

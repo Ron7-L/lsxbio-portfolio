@@ -1,5 +1,7 @@
 import {esc as e,media,icon,num} from './shared.js';
 
+import {orderedModules,applyType} from './composition.js';
+
 const backgrounds=['lakeside','garden','court','water','wood'];
 function photoUrl(id,available,fallback) {
   if(backgrounds.includes(id))return '/folio/'+id+'.jpg';
@@ -8,7 +10,7 @@ function photoUrl(id,available,fallback) {
 
 function chapterHead(mark,title,caption,translation) {
   return `<header class="chapter-head"><h2><b>${e(mark)}</b><span>${e(title)}</span></h2>
-    <span class="colophon">${caption}<small>${translation}</small></span></header>`;
+    <span class="colophon"><span class="chapter-label">${e(caption)}</span><small>${e(translation)}</small></span></header>`;
 }
 
 export function mountExhibition(view,data,workUrl) {
@@ -24,21 +26,31 @@ export function mountExhibition(view,data,workUrl) {
   }
   function panel(card,i) {
     const fallback=collections[i]?seriesLink(collections[i]):'#/works';
-    return `<a class="ink-panel seriescard" href="${destination(card.target,fallback)}">
+    return `<a class="ink-panel seriescard" data-card="${i}" aria-label="${e(card.title)}" href="${destination(card.target,fallback)}">
       <img class="plate-image" loading="lazy" alt="" src="${photoUrl(card.image,available,backgrounds[i+1])}">
       <div class="panel-writing"><h3 style="--characters:${Array.from(card.title).length}">${e(card.title)}</h3><p>${e(card.caption)}</p></div>
       <span class="panel-open" aria-hidden="true">${icon('out',17)}</span></a>`;
   }
   function study(card,i) {
     const fallback=photos[i]?workLink(photos[i]):'#/works';
-    return `<a class="study" href="${destination(card.target,fallback)}">
+    return `<a class="study" data-card="${i}" aria-label="${e(card.title)}" href="${destination(card.target,fallback)}">
       <div class="study-photo"><img loading="lazy" alt="" src="${photoUrl(card.image,available,backgrounds[i+1])}">
-        <span class="study-symbol">${e(card.mark)}<small>${e(card.english)}</small></span>
+        <span class="study-symbol"><span class="study-mark">${e(card.mark)}</span><small>${e(card.english)}</small></span>
         <span class="study-name">${e(card.title)}</span></div>
       <p>${e(card.caption)}</p></a>`;
   }
   const plates=f.plates.map((c,i)=>c.visible?panel(c,i):'').join('');
   const studies=f.details.map((c,i)=>c.visible?study(c,i):'').join('');
+  const sections=new Map();
+  if(plates)sections.set('plates',chapterHead(f.plateMark,f.plateTitle,f.plateLabel??'摄影系列',f.plateEnglish??'PHOTOGRAPHIC SERIES')+'<div class="ink-panels">'+plates+'</div>');
+  if(studies)sections.set('details',chapterHead(f.detailMark,f.detailTitle,f.detailLabel??'影像选页',f.detailEnglish??'SELECTED STUDIES')+'<div class="studies">'+studies+'</div>');
+  const byId=new Map(photos.map(p=>[p.id,p]));
+  for(const m of f.modules||[]){
+    const items=m.photos.map(id=>byId.get(id)).filter(Boolean);
+    const pictures=items.map(p=>`<a class="gallery-item" href="${workLink(p)}" aria-label="${e(p.title)}"><img src="${media(p.id,m.layout==='wide'?'cover':'thumb')}" alt="${e(p.alt)}" loading="lazy"><h3>${e(p.title)}</h3>${p.notes?'<p>'+e(p.notes)+'</p>':''}</a>`).join('');
+    sections.set(m.id,`<div class="gallery-section"><h2 class="gallery-title">${e(m.title)}</h2>${m.intro?'<p class="gallery-intro">'+e(m.intro)+'</p>':''}<div class="gallery-photos ${m.layout==='wide'?'wide':''}">${pictures}</div></div>`);
+  }
+  const names={plates:'摄影系列',details:'影像选页',...Object.fromEntries((f.modules||[]).map(m=>[m.id,m.title]))};
   const covers=collections.map(c=>c.photos.includes(c.cover)?c.cover:c.photos[0]);
   const orderedIds=new Set([f.heroImage,f.secondHeroImage,f.thirdHeroImage,...covers]);
   const uploads=new Map(photos.filter(p=>p.demo===false).map(p=>[p.id,p]));
@@ -46,16 +58,20 @@ export function mountExhibition(view,data,workUrl) {
   const first=slides[0];
   const heroSeries=first && collections.find(c=>c.photos.includes(first.id));
   view.innerHTML=`<div class="exhibition">
-    <section class="opening" aria-label="开篇影像" ${slides.length>1?'aria-roledescription="轮播"':''} style="--focus:${Number(f.focus)}%">
+    <section class="opening" data-module="hero" aria-label="开篇影像" ${slides.length>1?'aria-roledescription="轮播"':''} style="--focus:${Number(f.focus)}%">
       <div class="opening-frames">${first?`<img class="opening-img hero-img" fetchpriority="high" alt="${e(first.alt)}" src="${media(first.id,'cover')}">`:''}</div>
       <div class="opening-copy"><div class="title-slip"><p class="above-title">${e(f.eyebrow)}</p><h1>${e(f.title)}</h1><p class="below-title">${e(f.subtitle)}</p>
         ${heroSeries ? `<a class="hero-series" href="${seriesLink(heroSeries)}">浏览全组 · ${heroSeries.photos.length} 幅 ${icon('arrow',13)}</a>` : ''}</div></div>
       <div class="opening-foot">${first?`<a class="enter" href="${workLink(first)}">观影 ${icon('arrow',15)}</a>`:''}<p>${e(f.inscription)}</p>
       ${slides.length>1?`<div class="folio-pager"><button data-slide="-1" aria-label="上一张精选作品">${icon('left',15)}</button><span aria-live="polite">01 / ${num(slides.length)}</span><button data-slide="1" aria-label="下一张精选作品">${icon('right',15)}</button></div>`:''}</div>
     </section>
-    ${plates?'<section aria-label="摄影系列">'+chapterHead(f.plateMark,f.plateTitle,'摄影系列','PHOTOGRAPHIC SERIES')+'<div class="ink-panels">'+plates+'</div></section>':''}
-    ${studies?'<section aria-label="影像选页">'+chapterHead(f.detailMark,f.detailTitle,'影像选页','SELECTED STUDIES')+'<div class="studies">'+studies+'</div></section>':''}
+    ${orderedModules(f).filter(id=>sections.has(id)&&!f.hiddenModules?.includes(id)).map(id=>`<section data-module="${e(id)}" aria-label="${e(names[id])}">${sections.get(id)}</section>`).join('')}
   </div>`;
+  for(const section of view.querySelectorAll('[data-module]')){
+    const id=section.dataset.module;
+    applyType(section,id,f.textStyles?.[id]);
+    for(const card of section.querySelectorAll('[data-card]'))applyType(card,id,f[id][Number(card.dataset.card)].textStyles);
+  }
   const opening=view.querySelector('.opening');
   const frames=opening.querySelector('.opening-frames');
   let index=0, revision=0;

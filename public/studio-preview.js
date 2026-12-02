@@ -1,0 +1,61 @@
+import {mountExhibition} from './exhibition.js';
+import {esc as e,media} from './shared.js';
+import {applyType,roleMap} from './composition.js';
+export {studioPreview};
+
+function studioPreview(host,entries,onText){
+ const iframe=host.querySelector('iframe'),frame=host.querySelector('.proof-window');
+ const doc=iframe.contentDocument;
+ for(const href of ['/styles.css','/exhibition.css']){
+   const css=doc.createElement('link');css.rel='stylesheet';css.href=href;doc.head.append(css);
+ }
+ doc.documentElement.lang='zh-CN';doc.body.style.cssText='padding:0;background:#090a08';
+ doc.body.innerHTML='<main id="preview-art"></main>';
+ const art=doc.querySelector('main');
+ const hint=doc.createElement('style');
+ hint.textContent='[data-edit-type]{cursor:text;pointer-events:auto}[data-edit-type]:hover{outline:2px dashed #c5dcb6;outline-offset:3px}';doc.head.append(hint);
+ doc.addEventListener('click',ev=>{
+   if(ev.target.closest('a'))ev.preventDefault();
+   const target=ev.target.closest('[data-edit-type]');
+   if(target)onText(target.dataset.editType,target.closest('[data-card]')?.dataset.card);
+ });
+ let mobile=false,sectionId='hero';
+ function resize(){
+   const width=mobile?390:1120;
+   const available=frame.clientWidth;if(!available)return;
+   const scale=Math.min(available/width,1);
+   const content=Math.max(240,Math.min(art.scrollHeight||480,mobile?650:620));
+   iframe.style.width=width+'px';iframe.style.height=content+'px';iframe.style.transform='scale('+scale+')';
+   frame.style.height=Math.ceil(content*scale)+'px';frame.style.width=mobile?'min(100%,310px)':'100%';
+ }
+ const observer=new ResizeObserver(resize);observer.observe(frame);observer.observe(art);
+ host.querySelectorAll('[data-device]').forEach(b=>b.onclick=()=>{
+   mobile=b.dataset.device==='mobile';
+   host.querySelectorAll('[data-device]').forEach(x=>x.setAttribute('aria-pressed',x===b));
+   resize();requestAnimationFrame(resize);
+ });
+ function render(folio,active){
+   sectionId=active;
+   const photoRows=entries.filter(r=>r.kind==='photo');
+   const photos=photoRows.map(r=>({id:r.id,...(r.live||r.draft)}));
+   const order=entries.find(r=>r.kind==='layout')?.live.collections||[];
+   const collections=order.map(id=>entries.find(r=>r.id===id)).filter(r=>r?.live).map(r=>({id:r.id,...r.live}));
+   if(active==='inner'){
+     const c=collections.find(c=>c.photos.includes(folio.heroImage))||collections[0];
+     const p=photos.find(p=>p.id===folio.heroImage)||photos[0];
+     art.innerHTML=`<section class="inner"><div class="sectiontitle"><h1>${e(c?.title||'作品集')}</h1><span>Collection</span></div><p class="lead">${e(c?.intro||'')}</p>${p?`<article class="workcard"><img style="width:100%;max-height:280px;object-fit:cover" alt="" src="${media(p.id,'cover')}"><h3>${e(p.title)}</h3><p class="photo-caption">${e(p.notes)}</p></article><div class="detail-heading"><div><span class="place">${e(p.location||'拍摄地点')}</span><time class="taken">${e(p.taken||'拍摄年月')}</time></div></div>`:''}</section>`;
+     applyType(art,'inner',folio.textStyles.inner);
+   }else{
+     // The inspector can still preview a module that is hidden on the public page.
+     const f={...folio,hiddenModules:[]};
+     mountExhibition(art,{folio:f,photos,collections},id=>'#/photo/'+id);
+     art.querySelectorAll('[data-module]').forEach(section=>{if(section.dataset.module!==sectionId)section.remove()});
+     if(!art.querySelector('[data-module]'))art.innerHTML='<p style="padding:32px;color:#ddd">此模块中的卡片均已隐藏</p>';
+   }
+   for(const [role,[,selector]] of Object.entries(roleMap[active]||roleMap.gallery)){
+     art.querySelectorAll(selector).forEach(el=>el.dataset.editType=role);
+   }
+   resize();requestAnimationFrame(resize);
+ }
+ return {render,destroy:()=>observer.disconnect()};
+}

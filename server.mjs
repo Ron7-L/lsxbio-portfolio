@@ -6,6 +6,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {openStore} from './lib/store.mjs';
 import {createFiles,MAX_BYTES,MAX_PIXELS} from './lib/media.mjs';
 import {houseImages,cleanFolio} from './lib/folio.mjs';
+import {photoRefs} from './public/composition.js';
 
 const root=fileURLToPath(new URL('.',import.meta.url));
 const port=Number(process.env.PORT||8787);
@@ -33,7 +34,7 @@ function ids(v,kind){if(!Array.isArray(v)||v.length>3000||new Set(v).size!==v.le
 function clean(kind,v,old={}){
   if(!v||typeof v!=='object')fail(400,'缺少表单内容。');
   switch(kind){
-  case 'folio':return cleanFolio(v,{str,get,fail});
+  case 'folio':return cleanFolio({...old,...v},{str,get,fail});
   case 'site':return {name:str(v.name,60,true),about:str(v.about,3000),signature:str(v.signature,60,true),copyright:str(v.copyright,100,true),contact:str(v.contact,160)};
   case 'photo':{
     const taken = str(v.taken ?? old.taken ?? '',7);
@@ -47,7 +48,7 @@ function clean(kind,v,old={}){
 }
 const publicFiles=new Map([['/','index.html'],['/admin','admin.html'],['/admin/','admin.html'],['/app.js','app.js'],['/admin.js','admin.js'],['/shared.js','shared.js'],['/styles.css','styles.css'],['/admin.css','admin.css'],['/favicon.svg','favicon.svg']]);
 publicFiles.set('/library.js','library.js');
-for(const name of ['exhibition.js','folio-editor.js','exhibition.css'])publicFiles.set('/'+name,name);
+for(const name of ['exhibition.js','folio-editor.js','exhibition.css','composition.js','media-picker.js','studio-preview.js','studio.css'])publicFiles.set('/'+name,name);
 for(const name of ['MaShanZheng-Regular.ttf','inscriptions.woff2','OFL.txt'])publicFiles.set('/fonts/'+name,'fonts/'+name);
 publicFiles.set('/folio/credits.json','folio/credits.json');
 for(const name of houseImages)publicFiles.set('/folio/'+name+'.jpg','folio/'+name+'.jpg');
@@ -98,7 +99,7 @@ const route=async(req,res)=>{
     const name=str(url.searchParams.get('title')||'未命名作品',120,true);
     const bytes=await body(req,MAX_BYTES),id=randomUUID();let dims;
     try{dims=await createFiles(store.media,id,bytes,get('site').live.signature)}catch{fail(422,`图片处理失败。支持单帧 JPG、PNG、WebP，限制为 ${MAX_BYTES / 1024 ** 2} MiB、${MAX_PIXELS / 10_000} 万像素，短边至少 64 像素。`)}
-    add(id,'photo',{...dims,title:name,location:'',alt:name,notes:'',credit:'',source:'',license:'',demo:false});return send(201,{id});
+    add(id,'photo',{...dims,title:name,location:'',alt:name,notes:'',credit:'',source:'',license:'',demo:false});return send(201,{id,entry:get(id)});
   }
   if(m==='POST'&&p==='/api/admin/collections'){const v=await json(req),id=randomUUID();add(id,'collection',clean('collection',v));return send(201,{id})}
   if(m==='POST'&&p==='/api/admin/discussion'){const v=await json(req);if(v.id&&get(v.id)?.kind!=='photo')fail(400,'作品不存在。');setPref(v.id?'discussion:'+v.id:'discussion',v.enabled===true);return send(200,{ok:true})}
@@ -111,6 +112,14 @@ const route=async(req,res)=>{
     const live=v.action==='draft'?r.live:v.action==='publish'?draft:null;
     db.exec('BEGIN IMMEDIATE');
     try{
+      if(r.kind==='folio'&&v.action==='publish'){
+        const previous=new Set(r.live?photoRefs(r.live):[]);
+        const pending=photoRefs(draft).filter(id=>!previous.has(id)).map(get).filter(p=>p?.kind==='photo'&&!p.live);
+        const confirmations=v.publishPhotos??[];
+        if(!Array.isArray(confirmations)||pending.length!==confirmations.length||pending.some(p=>!confirmations.some(c=>c?.id===p.id&&c.rev===p.rev)))fail(409,'待发布照片有变化，请核对选片后重新发布。');
+        const publish=db.prepare('UPDATE entries SET live=draft,rev=rev+1 WHERE id=? AND live IS NULL');
+        for(const photo of pending)publish.run(photo.id);
+      }
       db.prepare('UPDATE entries SET draft=?,live=?,rev=rev+1 WHERE id=?').run(JSON.stringify(draft),live?JSON.stringify(live):null,r.id);
       if(r.kind==='collection'&&v.action==='publish'&&!r.live){const layout=get('layout');const append=o=>({collections:[...new Set([...o.collections,r.id])]});db.prepare('UPDATE entries SET draft=?,live=?,rev=rev+1 WHERE id=?').run(JSON.stringify(append(layout.draft)),JSON.stringify(append(layout.live)),layout.id)}
       db.exec('COMMIT');

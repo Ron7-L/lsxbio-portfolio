@@ -1,0 +1,56 @@
+import {esc as e,media} from './shared.js';
+export {uploadPhoto,choosePhotos};
+
+async function uploadPhoto(file){
+ const title=file.name.replace(/\.[^.]+$/,'').slice(0,120)||'新作品';
+ const response=await fetch('/api/admin/upload?title='+encodeURIComponent(title),{method:'POST',body:file});
+ const body=await response.json();
+ if(!response.ok)throw Error(body.error||'上传失败');
+ return body.entry;
+}
+async function choosePhotos({entries,selected=[],multiple=false,house={},includeSamples=false,title='选择照片'}){
+ const picked=new Set(selected.filter(Boolean));
+ const dlg=document.createElement('dialog');
+ dlg.className='picker-dialog';dlg.setAttribute('aria-label',title);
+ dlg.innerHTML=`<header><h2>${e(title)}</h2><button type="button" data-cancel aria-label="关闭选片">×</button></header>
+ <div class="picker-tools"><input type="search" placeholder="搜索作品标题" aria-label="搜索作品标题"><label class="upload-trigger">上传照片<input type="file" ${multiple?'multiple':''} accept="image/jpeg,image/png,image/webp"></label></div>
+ <div class="picker-scroll"><div class="picker-grid"></div></div><p role="status" class="picker-status"></p>
+ <footer><span class="picked-count"></span><button type="button" data-cancel>取消</button><button type="button" class="solid" data-done>使用所选照片</button></footer>`;
+ document.body.append(dlg);
+ const grid=dlg.querySelector('.picker-grid'),search=dlg.querySelector('[type=search]'),status=dlg.querySelector('[role=status]');
+ let busy=false,accepted=false;
+ function draw(){
+   const q=search.value.trim().toLowerCase();
+   const list=entries.filter(p=>p.kind==='photo'&&(includeSamples||!p.draft.demo)).map(p=>({id:p.id,title:p.draft.title,src:media(p.id),state:p.draft.demo?'样片':p.live?'':'草稿'})).reverse();
+   for(const [id,title] of Object.entries(house))list.push({id,title,src:'/folio/'+id+'.jpg',state:'设计底图'});
+   grid.innerHTML=list.filter(p=>p.title.toLowerCase().includes(q)).map(p=>`<button type="button" data-id="${e(p.id)}" aria-pressed="${picked.has(p.id)}"><img loading="lazy" src="${p.src}" alt=""><span>${e(p.title)}</span>${p.state?'<small>'+p.state+'</small>':''}</button>`).join('')||'<p class="note">没有匹配的照片。</p>';
+   dlg.querySelector('.picked-count').textContent='已选 '+picked.size+' 张';
+   dlg.querySelector('[data-done]').disabled=busy;
+ }
+ function busyState(flag){busy=flag;dlg.querySelectorAll('footer button,[data-cancel],input[type=file]').forEach(b=>b.disabled=flag);grid.inert=flag}
+ async function upload(files){
+   if(busy||!files.length)return;
+   if(!multiple&&files.length>1){status.textContent='此位置放一张照片，请选择一个文件。';return}
+   busyState(true);const errors=[];let count=0;
+   for(const file of files){
+     status.textContent=`正在处理 ${count+errors.length+1} / ${files.length} · ${file.name}`;
+     try{
+       const entry=await uploadPhoto(file);entries.push(entry);
+       if(!multiple)picked.clear();picked.add(entry.id);count++;
+     }catch(error){errors.push(file.name+'：'+error.message)}
+   }
+   busyState(false);search.value='';draw();
+   status.textContent=`已上传 ${count} 张`+(errors.length?'。'+errors.join('；'):'，已加入当前选择。');
+ }
+ grid.onclick=ev=>{const b=ev.target.closest('[data-id]');if(!b||busy)return;const id=b.dataset.id,had=picked.has(id);if(!multiple)picked.clear();if(had)picked.delete(id);else picked.add(id);draw();grid.querySelector(`[data-id="${CSS.escape(id)}"]`)?.focus()};
+ search.oninput=draw;
+ dlg.querySelector('[type=file]').onchange=ev=>{upload([...ev.target.files]);ev.target.value=''};
+ dlg.ondragover=ev=>{if(ev.dataTransfer.types.includes('Files')){ev.preventDefault();dlg.classList.add('is-dropping')}};
+ dlg.ondragleave=ev=>{if(!dlg.contains(ev.relatedTarget))dlg.classList.remove('is-dropping')};
+ dlg.ondrop=ev=>{ev.preventDefault();dlg.classList.remove('is-dropping');upload([...ev.dataTransfer.files])};
+ dlg.oncancel=ev=>{if(busy)ev.preventDefault()};
+ dlg.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>dlg.close());
+ dlg.querySelector('[data-done]').onclick=()=>{accepted=true;dlg.close()};
+ const done=new Promise(resolve=>dlg.onclose=()=>{dlg.remove();resolve(accepted?[...picked]:null)});
+ draw();dlg.showModal();return done;
+}
