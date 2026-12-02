@@ -24,7 +24,7 @@ test('photo upload, retry and draft placement through the HTTP service',async t=
   async function stop(){if(child){child.kill();await exited;child=null}}
   t.after(async()=>{await stop();await rm(dir,{recursive:true,force:true})});
   async function start(){
-    child=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,PORT:String(port),PORTFOLIO_DATA:dir},windowsHide:true,stdio:'ignore'});
+    child=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,PORT:String(port),PORTFOLIO_DATA:dir,REMOTE_ADMIN_PORT:'0'},windowsHide:true,stdio:'ignore'});
     exited=once(child,'exit');
     let ready=false;
     for(let i=0;i<400&&!ready;i++){

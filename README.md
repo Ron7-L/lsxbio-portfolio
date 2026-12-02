@@ -13,6 +13,14 @@
 4. 本地体验采用昵称留言，审核通过后显示弹幕，可举报或关闭。正式对外开放发言前须确定登记与适用要求。
 5. 首版只在本地预览手动广告位，不向平台投放或请求广告。正式接入需站点审批、平台 ID、同意管理和真实投放验证。
 
+## 异地登录工作室
+
+摄影师从 https://admin.lsxbio.com 打开登录页，输入获准的邮箱和管理口令，然后输入邮件中的六位验证码。每个验证码十分钟有效，仅能使用一次。两个登录入口使用独立的端口和会话。
+
+后台电脑的私有 `.env` 需要设置 `RESEND_API_KEY`、`REMOTE_ADMIN_EMAILS`（以英文逗号分隔的邮箱）和 `REMOTE_ADMIN_PORT`（当前为 8790）。`PORT` 是本机预览端口，当前为 8788。发件地址为 `login@mail.lsxbio.com`。
+
+在后台电脑的仓库目录运行 `npm start`，另开终端运行 `npm run admin:tunnel`。Windows PowerShell 可使用 `npm.cmd`。两个进程运行期间支持异地编辑。迁移时安装 Node 和 cloudflared，停用旧电脑上的服务，将私有 `.env` 和整个 `.local` 安全移至新电脑，再运行上述命令。`.local/tunnel/connector.json` 是此隧道的运行凭据，启动时会按新路径生成连接配置。
+
 ## 项目边界
 
 `public/` 为模块化前台和管理表单。共享内容存储与图像管线分别在 `lib/store.mjs`、`lib/media.mjs`，HTTP 入口为 `server.mjs`。本地运行时使用 Node、SQLite、Sharp 与私有文件目录。后台负责保存原片和编辑数据，正式站从 Cloudflare Worker 的静态资源读取已发布的内容。此目录不可直接整体部署到公开静态托管。

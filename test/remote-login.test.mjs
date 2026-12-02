@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {request,createServer} from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {createEmailChallenges,remoteHost} from '../lib/remote-login.mjs';
+
+test('email challenges enforce allowlist, cooldown, expiry and attempt limit',async()=>{
+  const email='editor@example.org';
+  let clock=10000,sentCode,sends=0;
+  const login=createEmailChallenges([email],{now:()=>clock,send:async(to,code)=>{
+    assert.equal(to,email);sentCode=code;sends++;
+  }});
+  await assert.rejects(login.request('other@example.org'),{status:401});
+  const [first,duplicate]=await Promise.allSettled([login.request(email.toUpperCase()),login.request(email)]);
+  assert.equal(first.status,'fulfilled');assert.equal(duplicate.reason.status,429);assert.equal(sends,1);
+  const id=first.value.challenge;
+  const incorrect=sentCode==='000000'?'111111':'000000';
+  for(let i=0;i<5;i++)assert.throws(()=>login.verify(email,id,incorrect),{status:401});
+  assert.throws(()=>login.verify(email,id,sentCode),{status:401});
+  clock+=60001;
+  const next=await login.request(email);
+  clock+=600000;
+  assert.throws(()=>login.verify(email,next.challenge,sentCode),{status:401});
+  let failed=true;
+  const retry=createEmailChallenges([email],{send:async()=>{if(failed)throw Error('delivery unavailable')}});
+  await assert.rejects(retry.request(email));
+  failed=false;assert.ok((await retry.request(email)).challenge);
+});
+
+async function temporaryPort(){
+  const server=createServer().listen(0,'127.0.0.1');
+  await once(server,'listening');const {port}=server.address();
+  await new Promise(resolve=>server.close(resolve));return port;
+}
+
+test('remote HTTP login requires both factors and sessions stay on their own listener',async t=>{
+  const root=fileURLToPath(new URL('../',import.meta.url));
+  const dir=await mkdtemp(path.join(os.tmpdir(),'lsxbio-remote-login-'));
+  const [local,remote]=await Promise.all([temporaryPort(),temporaryPort()]);
+  const mailFile=path.join(dir,'test-mail.json'),mock=path.join(dir,'mock-mail.mjs');
+  await writeFile(mock,`import {writeFile} from 'node:fs/promises';
+globalThis.fetch=async (url,options)=>{
+  if(url!=='https://api.resend.com/emails')throw Error('unexpected test request');
+  const mail=JSON.parse(options.body);
+  await writeFile(process.env.TEST_MAIL_FILE,JSON.stringify(mail));
+  return Response.json({id:'test-mail'});
+};`);
+  const email='editor@example.org',origin='https://'+remoteHost;
+  const child=spawn(process.execPath,['--import',pathToFileURL(mock).href,'server.mjs'],{cwd:root,windowsHide:true,stdio:'ignore',
+    env:{...process.env,PORT:String(local),REMOTE_ADMIN_PORT:String(remote),REMOTE_ADMIN_EMAILS:email,RESEND_API_KEY:'test-only',TEST_MAIL_FILE:mailFile,PORTFOLIO_DATA:dir}});
+  const exit=once(child,'exit');
+  t.after(async()=>{if(child.exitCode===null)child.kill();await exit;await rm(dir,{recursive:true,force:true})});
+  const call=(port,url,{method='GET',headers={},body}={})=>new Promise((resolve,reject)=>{
+    const req=request({hostname:'127.0.0.1',port,path:url,method,headers:{
+      ...(port===remote?{Host:remoteHost,Origin:origin,'X-Forwarded-Proto':'https'}:{Origin:'http://127.0.0.1:'+local}),
+      ...(body?{'Content-Type':'application/json'}:{}),...headers
+    }},res=>{let text='';res.setEncoding('utf8');res.on('data',s=>text+=s);res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,text}))});
+    req.on('error',reject);req.end(body?JSON.stringify(body):undefined);
+  });
+  for(let i=0;i<200;i++){
+    if(child.exitCode!==null)throw Error('test server exited early');
+    try{if((await call(remote,'/admin')).status===200)break}catch{}
+    await delay(100);
+  }
+  assert.equal((await call(remote,'/')).headers.location,'/admin');
+  assert.equal((await call(remote,'/api/catalog')).status,401);
+  assert.equal((await call(remote,'/api/admin?messages=none')).status,401);
+  assert.equal((await call(remote,'/admin',{headers:{Host:'127.0.0.1:'+local}})).status,403);
+  assert.equal((await call(local,'/admin',{headers:{Host:remoteHost}})).status,403);
+  assert.equal((await call(remote,'/admin',{headers:{'X-Forwarded-Proto':'http'}})).status,308);
+  const password=(await readFile(path.join(dir,'admin-password.txt'),'utf8')).trim();
+  const post=(port,url,body,headers)=>call(port,url,{method:'POST',body,headers});
+  assert.equal((await post(remote,'/api/login',{email,password},{Origin:'https://lsxbio.com'})).status,403);
+  assert.equal((await post(remote,'/api/login',{email,password:'wrong'})).status,401);
+  assert.equal((await post(remote,'/api/login',{email:'other@example.org',password})).status,401);
+  const localLogin=await post(local,'/api/login',{password});
+  const localCookie=localLogin.headers['set-cookie'][0].split(';')[0];
+  assert.equal((await call(remote,'/api/admin',{headers:{Cookie:localCookie.replace('lsx_session','__Host-lsx_remote')}})).status,401);
+  const first=await post(remote,'/api/login',{email,password});
+  assert.equal(first.status,200);assert.equal(first.headers['set-cookie'],undefined);
+  const {challenge}=JSON.parse(first.text),mail=JSON.parse(await readFile(mailFile,'utf8'));
+  assert.deepEqual(mail.to,[email]);const code=mail.text.match(/\d{6}/)[0];
+  const second=await post(remote,'/api/login/verify',{email,challenge,code});
+  assert.equal(second.status,200);
+  const raw=second.headers['set-cookie'][0];assert.match(raw,/^__Host-lsx_remote=/);assert.match(raw,/; Secure/);assert.match(raw,/; HttpOnly/);
+  const cookie=raw.split(';')[0];
+  assert.equal((await post(remote,'/api/login/verify',{email,challenge,code})).status,401);
+  assert.equal((await call(remote,'/preview',{headers:{Cookie:cookie}})).status,200);
+  assert.equal((await call(remote,'/api/admin?messages=none',{headers:{Cookie:cookie}})).status,200);
+  assert.equal((await call(local,'/api/admin',{headers:{Cookie:cookie.replace('__Host-lsx_remote','lsx_session')}})).status,401);
+  assert.equal((await post(remote,'/api/logout',{}, {Cookie:cookie})).status,200);
+  assert.equal((await call(remote,'/api/admin',{headers:{Cookie:cookie}})).status,401);
+});

@@ -8,6 +8,8 @@ import {createPublisher} from './lib/publication.mjs';
 import {createFiles,MAX_BYTES,MAX_PIXELS} from './lib/media.mjs';
 import {houseImages,cleanFolio} from './lib/folio.mjs';
 import {newPhotoRefs,mergeUploadOrder} from './public/composition.js';
+import {createEmailChallenges,remoteHost} from './lib/remote-login.mjs';
+import {isIP} from 'node:net';
 
 const root=fileURLToPath(new URL('.',import.meta.url));
 try {process.loadEnvFile(path.join(root,'.env'))} catch(error) {if(error.code!=='ENOENT')throw error}
@@ -22,7 +24,9 @@ try {await writeFile(passFile,randomBytes(18).toString('base64url'),{flag:'wx',m
 const salt=randomBytes(16);
 const pass=scryptSync((await readFile(passFile,'utf8')).trim(),salt,32);
 const sessions=new Map(),limits=new Map();
-setInterval(()=>{const t=Date.now();for(const [k,v] of sessions)if(v<t)sessions.delete(k);for(const [k,v] of limits)if(v.end<t)limits.delete(k)},300000).unref();
+const remoteEmails=(process.env.REMOTE_ADMIN_EMAILS||'').split(',').map(s=>s.trim()).filter(Boolean);
+const remoteLogin=createEmailChallenges(remoteEmails);
+setInterval(()=>{const t=Date.now();for(const [k,v] of sessions)if(v.expires<=t)sessions.delete(k);for(const [k,v] of limits)if(v.end<t)limits.delete(k)},300000).unref();
 const fail=(code,msg)=>{throw Object.assign(new Error(msg),{status:code})};
 function throttle(key,count,windowMs){
   const t=Date.now();let r=limits.get(key);if(!r||r.end<t){r={count:0,end:t+windowMs};limits.set(key,r)}
@@ -75,33 +79,69 @@ async function storePhoto(id,name,bytes){
 }
 const publicFiles=new Map([['/','index.html'],['/admin','admin.html'],['/admin/','admin.html'],['/app.js','app.js'],['/admin.js','admin.js'],['/shared.js','shared.js'],['/styles.css','styles.css'],['/admin.css','admin.css'],['/favicon.svg','favicon.svg']]);
 publicFiles.set('/library.js','library.js');
+publicFiles.set('/email-login.js','email-login.js');
 for(const name of ['exhibition.js','folio-editor.js','exhibition.css','composition.js','media-picker.js','studio-preview.js','studio.css','dashboard-controls.js','upload-dialog.js','series-filter.js','publication-dialog.js'])publicFiles.set('/'+name,name);
 for(const name of ['MaShanZheng-Regular.ttf','inscriptions.woff2','OFL.txt'])publicFiles.set('/fonts/'+name,'fonts/'+name);
 publicFiles.set('/folio/credits.json','folio/credits.json');
 for(const name of houseImages)publicFiles.set('/folio/'+name+'.jpg','folio/'+name+'.jpg');
 const types={html:'text/html; charset=utf-8',js:'application/javascript; charset=utf-8',css:'text/css; charset=utf-8',svg:'image/svg+xml'};
 Object.assign(types,{jpg:'image/jpeg',woff2:'font/woff2',ttf:'font/ttf',txt:'text/plain; charset=utf-8',json:'text/plain; charset=utf-8'});
-const route=async(req,res)=>{
+const route=async(req,res,remote=false)=>{
  const url=new URL(req.url,origin),p=url.pathname,m=req.method;
  const send=(code,data,ctype='application/json; charset=utf-8',extra={})=>{res.writeHead(code,{'Content-Type':ctype,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",...extra});res.end(m==='HEAD'?undefined:ctype.startsWith('application/json')?JSON.stringify(data):data)};
  try{
-  if(!['localhost:'+port,'127.0.0.1:'+port].includes(req.headers.host))fail(403,'此服务仅支持本机地址。');
-  if(!['GET','HEAD'].includes(m)&&!['http://'+req.headers.host].includes(req.headers.origin))fail(403,'请求来源无效。');
-  if((m==='GET'||m==='HEAD')&&publicFiles.has(p)){const file=publicFiles.get(p);return send(200,await readFile(path.join(root,'public',file)),types[file.split('.').pop()])}
-  const token=(req.headers.cookie||'').match(/(?:^|;\s*)lsx_session=([a-f0-9]+)/)?.[1];
-  const auth=(sessions.get(token)||0)>Date.now();
+  const read=m==='GET'||m==='HEAD';
+  if(remote){
+    if(req.headers.host!==remoteHost)fail(403,'后台域名无效。');
+    if(req.headers['x-forwarded-proto']!=='https'){
+      if(read&&req.headers['x-forwarded-proto']==='http')return send(308,'','text/plain',{Location:'https://'+remoteHost+'/admin'});
+      fail(403,'请通过 HTTPS 访问后台。');
+    }
+  }else if(!['localhost:'+port,'127.0.0.1:'+port].includes(req.headers.host))fail(403,'此服务仅支持本机地址。');
+  if(!read&&req.headers.origin!==(remote?'https://'+remoteHost:'http://'+req.headers.host))fail(403,'请求来源无效。');
+  const cookieName=remote?'__Host-lsx_remote':'lsx_session';
+  const cookie=(value,seconds)=>cookieName+'='+value+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+seconds+(remote?'; Secure':'');
+  const token=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookieName+'='))?.slice(cookieName.length+1);
+  const session=sessions.get(token);
+  const auth=session?.remote===remote&&session.expires>Date.now();
+  function signIn(email){
+    const t=randomBytes(32).toString('hex');
+    if(auth)sessions.delete(token);
+    sessions.set(t,{expires:Date.now()+8*3600000,remote,email});
+    return send(200,{ok:true},undefined,{'Set-Cookie':cookie(t,28800)});
+  }
+  const clientIp=req.headers['cf-connecting-ip'];
+  const loginLimitKey=remote&&typeof clientIp==='string'&&isIP(clientIp)?'remote:'+clientIp:remote?'remote':'local';
+  if(p==='/api/login'&&m==='POST'){
+    throttle('login:'+loginLimitKey,25,60000);
+    if(remote)throttle('remote-password',120,60000);
+    const v=await json(req,2048);
+    if(typeof v?.password!=='string'||v.password.length>300||!timingSafeEqual(pass,scryptSync(v.password,salt,32)))fail(401,remote?'邮箱或管理口令不正确。':'口令不正确。');
+    if(remote)return send(200,await remoteLogin.request(v.email));
+    return signIn(null);
+  }
+  if(remote&&p==='/api/login/verify'&&m==='POST'){
+    throttle('verify:'+loginLimitKey,30,60000);
+    const v=await json(req,2048);
+    return signIn(remoteLogin.verify(v?.email,v?.challenge,v?.code));
+  }
+  if(p==='/api/logout'&&m==='POST'){
+    if(auth)sessions.delete(token);
+    return send(200,{ok:true},undefined,{'Set-Cookie':cookie('',0)});
+  }
+  if(remote&&read&&p==='/')return send(302,'','text/plain',{Location:'/admin'});
+  if(remote&&read&&p==='/preview'&&!auth)return send(302,'','text/plain',{Location:'/admin'});
+  const file=remote&&p==='/preview'?'index.html':publicFiles.get(p);
+  if(read&&file&&(!remote||auth||file==='admin.html'||file==='favicon.svg'||/\.(?:js|css)$/.test(file))){
+    return send(200,await readFile(path.join(root,'public',file)),types[file.split('.').pop()]);
+  }
+  if(remote&&!auth)fail(401,'请使用管理口令和邮箱验证码登录。');
   if(m==='GET'&&p==='/api/catalog')return send(200,store.catalog());
   const media=p.match(/^\/media\/([\w-]+)\/(thumb|cover|full)$/);
   if(media&&(m==='GET'||m==='HEAD')){
     const entry=get(media[1]);if(entry?.kind!=='photo'||(!entry.live&&!auth))fail(404,'作品未公开。');
     return send(200,await readFile(path.join(store.media,entry.id,media[2]+'.jpg')),'image/jpeg');
   }
-  if(p==='/api/login'&&m==='POST'){
-    throttle('login',25,60000);const v=await json(req);if(typeof v.password!=='string'||v.password.length>300||!timingSafeEqual(pass,scryptSync(v.password,salt,32)))fail(401,'口令不正确。');
-    const t=randomBytes(32).toString('hex');sessions.set(t,Date.now()+8*3600000);
-    return send(200,{ok:true},undefined,{'Set-Cookie':'lsx_session='+t+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800'});
-  }
-  if(p==='/api/logout'&&m==='POST'){sessions.delete(token);return send(200,{ok:true},undefined,{'Set-Cookie':'lsx_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'})}
   const message=p.match(/^\/api\/photos\/([\w-]+)\/comments$/);
   if(message){const photo=message[1];if(get(photo)?.kind!=='photo'||!get(photo).live)fail(404,'作品未公开。');
     if(m==='GET')return send(200,db.prepare("SELECT id,name,body FROM messages WHERE photo=? AND status='approved' ORDER BY created DESC LIMIT 100").all(photo));
@@ -198,3 +238,7 @@ const route=async(req,res)=>{
  }catch(e){if(!e.status)console.error(e);if(!res.headersSent)send(e.status||500,{error:e.status?e.message:'服务暂时不可用。'})}
 };
 http.createServer(route).listen(port,'127.0.0.1',()=>console.log('Portfolio: '+origin+'\nAdmin: '+origin+'/admin\nPassword file: '+passFile));
+const remotePort=Number(process.env.REMOTE_ADMIN_PORT||0);
+if(remotePort&&remoteEmails.length&&process.env.RESEND_API_KEY){
+  http.createServer((req,res)=>route(req,res,true)).listen(remotePort,'127.0.0.1',()=>console.log('Remote admin origin: 127.0.0.1:'+remotePort));
+}

@@ -2,11 +2,14 @@ import {showChoices,bindCardDrag,moveCard,animateReorder,installCardLight} from 
 import {newPhotoRefs,mergeUploadOrder,MAX_GALLERY_PHOTOS} from './composition.js';
 import {openUpload} from './upload-dialog.js';
 import {openPublication} from './publication-dialog.js';
+import {mountEmailLogin} from './email-login.js';
 import {choosePhotos} from './media-picker.js';
 import {mountFolioEditor} from './folio-editor.js';
 import {api,esc as e,media,icon} from './shared.js';
 import {mountPhotoLibrary,revealPhoto, photoLibraryMarkup, photoReferences, photoStateLabel,collectionLabels} from './library.js';
 const $=q=>document.querySelector(q),root=$('#dashboard');
+const remoteAdmin=location.hostname==='admin.lsxbio.com';
+const previewHome=remoteAdmin?'/preview':'/';
 let creatingSeries=false,pendingSeriesId='';
 let model,tab='folio',selection={},editOrder=[],studio,formDirty=false;
 const navIcons={photos:'M3 5h18v14H3z M3 15l5-5 4 4 3-3 6 6',collections:'M3 7h7l2 2h9v11H3z M4 4h8l2 2h6',layout:'M3 4h18v4H3z M3 12h7v8H3z M14 12h7v8h-7z',folio:'M3 4h18v16H3z M14 4v16 M5 15l3-3 3 3',site:'M3 7h18 M3 17h18 M8 4v6 M16 14v6',discussion:'M3 4h18v13H8l-5 4z'};
@@ -28,6 +31,7 @@ async function reload(msg=''){
 }
 function login(){
  studio?.destroy();studio=null;
+ if(remoteAdmin){mountEmailLogin(root,brand(),reload);return}
  root.innerHTML='<div class="login-brand">'+brand()+'</div><section class="login-wrap"><div class="login-art" aria-hidden="true"></div><section class="login"><h1>登录摄影工作室</h1><p>打开项目内的 <code>.local/admin-password.txt</code>，输入首次启动时生成的本机口令。</p><form id="login"><label>管理口令<input name="password" type="password" required autocomplete="current-password"></label><button class="solid">登录</button></form><p id="status" role="status"></p></section></section>';
  const art=root.querySelector('.login-art');api('/api/catalog').then(c=>{const photo=c.photos.find(p=>p.id===c.folio.heroImage&&!p.demo);if(!photo||!art.isConnected)return;const img=new Image();img.alt='';img.src=media(photo.id,'cover');art.append(img);const title=document.createElement('span');title.textContent=photo.title;art.append(title)}).catch(()=>{});
  listen('#login','submit',async ev=>{ev.preventDefault();await api('/api/login','POST',{password:ev.target.elements.password.value});await reload()});
@@ -45,7 +49,11 @@ function render(){
  publish.setAttribute('aria-haspopup','dialog');
  publish.onclick=()=>openPublication({dirty:hasEdits()});
  $('#header-upload').after(publish);
- $('.visit-site').firstChild.textContent='本机预览 ';
+ $('.visit-site').firstChild.textContent=remoteAdmin?'站点预览 ':'本机预览 ';
+ if(remoteAdmin){
+   $('.crumb').textContent='摄影工作室';
+   for(const link of root.querySelectorAll('.visit-site,.current-cover,.brand'))link.href=previewHome;
+ }
  if(tab==='discussion')discussion();else editor();
  showChoices(root);
 }
@@ -148,7 +156,7 @@ function editor(){
  if(r&&['photo','collection','folio'].includes(r.kind)){
    const link=document.createElement('a');
    link.className='draft-link';link.target='_blank';link.rel='noopener';
-   link.href=r.kind==='folio'?'/#/?preview=folio':'/#/'+(r.kind==='photo'?'photo':'series')+'/'+encodeURIComponent(r.id)+'?preview='+encodeURIComponent(r.id);
+   link.href=previewHome+(r.kind==='folio'?'#/?preview=folio':'#/'+(r.kind==='photo'?'photo':'series')+'/'+encodeURIComponent(r.id)+'?preview='+encodeURIComponent(r.id));
    link.textContent='预览已保存草稿 ↗';$('#edit .actions').append(link);
  }
  if(tab==='folio'&&r){

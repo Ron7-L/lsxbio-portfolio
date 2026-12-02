@@ -104,3 +104,9 @@ small,.note{color:var(--muted)}small{font-size:11px}.note{font-size:12px}.note:e
 .publication-dialog footer{justify-content:flex-end;margin-top:20px}
 .publication-dialog footer button{min-height:44px}
 @media(max-width:550px){.topbar:has(#header-publish) .crumb{display:none}.topbar .header-tools{width:100%;gap:6px}.header-tools .visit-site{margin-left:auto}.header-tools button,.header-tools .visit-site{padding-inline:9px;white-space:nowrap}}
+
+.login-wrap.remote-login{display:block;width:min(430px,92vw);margin:clamp(32px,9vh,90px) auto}
+.remote-login .login form{display:grid;gap:16px;margin-top:22px}
+.remote-login .login input{display:block;width:100%;min-height:44px;font-size:16px}
+.remote-login input[name="code"]{font-variant-numeric:tabular-nums;letter-spacing:.25em}
+.remote-login .login-back{margin-top:14px}
