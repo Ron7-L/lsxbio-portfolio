@@ -46,6 +46,13 @@ test('photo upload, retry and draft placement through the HTTP service',async t=
   const png=await source.clone().png().toBuffer(),webp=await source.clone().webp().toBuffer();
   const rotated=await source.clone().jpeg().withMetadata({orientation:6}).toBuffer();
   await start();
+  await t.test('collection creation reuses a request ID across simultaneous retries',async()=>{
+    const value={creationId:randomUUID(),title:'新系列',photos:[],intro:'',cover:''};
+    const results=await Promise.all([post('/api/admin/collections',value),post('/api/admin/collections',value)]);
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,201]);
+    for(const result of results)assert.equal((await result.json()).id,value.creationId);
+    assert.equal((await entries()).filter(r=>r.id===value.creationId).length,1);
+  });
   await t.test('simultaneous retries share one original and draft, conflicting bytes are rejected',async()=>{
     firstId=randomUUID();const before=(await entries()).length;
     const responses=await Promise.all([upload(png,firstId),upload(png,firstId)]);
@@ -117,5 +124,28 @@ test('photo upload, retry and draft placement through the HTTP service',async t=
     assert.equal((await upload(png,firstId)).status,200);assert.equal((await entries()).length,before);
     assert.deepEqual(await readFile(path.join(media,firstId,'original')),png);
     assert.equal((await fetch(origin+'/api/admin/upload',{method:'POST',headers:{Origin:origin},body:png})).status,401);
+  });
+  await t.test('dense homepage saves and publishes with one confirmation per distinct draft photo',async()=>{
+    const photos=[];
+    for(let i=0;i<85;i++){
+      const response=await upload(png);
+      assert.equal(response.status,201);
+      photos.push((await response.json()).entry);
+    }
+    const ids=photos.map(p=>p.id);
+    const modules=Array.from({length:60},(_,i)=>({id:'m-test-'+i,title:'相册 '+i,intro:'',layout:'grid',photos:ids}));
+    const current=(await entries()).find(r=>r.id==='folio');
+    const value={...current.draft,heroImage:'',secondHeroImage:'',thirdHeroImage:'',modules,moduleOrder:modules.map(m=>m.id),hiddenModules:[],textStyles:{}};
+    const route='/api/admin/entries/folio';
+    const draft={action:'draft',rev:current.rev,value};
+    assert(Buffer.byteLength(JSON.stringify(draft))>196608);
+    assert.equal((await post(route,draft)).status,200);
+    const saved=(await entries()).find(r=>r.id==='folio');
+    assert.deepEqual(saved.draft.modules,modules);
+    const publish={action:'publish',rev:saved.rev,value,publishPhotos:photos.map(p=>({id:p.id,rev:p.rev}))};
+    assert.equal((await post(route,{...publish,publishPhotos:publish.publishPhotos.slice(1)})).status,409);
+    assert.equal((await post(route,publish)).status,200);
+    const catalog=await (await fetch(origin+'/api/catalog')).json();
+    assert.deepEqual(catalog.folio.modules,modules);
   });
 });

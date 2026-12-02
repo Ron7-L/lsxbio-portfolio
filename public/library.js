@@ -10,6 +10,13 @@ function publicationState(entry) {
     ? 'changed' : 'published';
 }
 
+export function collectionLabels(entries){
+  const titles=new Map();
+  for(const {draft} of entries)titles.set(draft.title,(titles.get(draft.title)||0)+1);
+  return new Map(entries.map(({id,draft},index)=>[id,titles.get(draft.title)>1
+    ? draft.title+' · '+draft.photos.length+' 幅 · 系列 '+String(index+1).padStart(2,'0') : draft.title]));
+}
+
 export function photoStateLabel(entry) {
   return stateLabels[publicationState(entry)];
 }
@@ -40,8 +47,9 @@ export function mountPhotoLibrary(host, photos, collections, activeId, onSelect)
   const pager = host.querySelector('#library-pages');
   const collectionPhotos = new Map(collections.map(c => [c.id, new Set(c.draft.photos)]));
   const assigned = new Set(collections.flatMap(c => c.draft.photos));
+  const labels=collectionLabels(collections);
   series.innerHTML = '<option value="">全部系列</option><option value="none">未编入系列</option>' +
-    collections.map(c => '<option value="'+esc(c.id)+'">'+esc(c.draft.title)+'</option>').join('');
+    collections.map(c => '<option value="'+esc(c.id)+'">'+esc(labels.get(c.id))+'</option>').join('');
   search.value = filters.query;
   state.value = filters.state;
   series.value = filters.collection;

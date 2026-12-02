@@ -1,3 +1,5 @@
+export const MAX_GALLERIES=60;
+export const MAX_GALLERY_PHOTOS=500;
 export {roleMap,fonts,orderedModules,photoRefs,newPhotoRefs,applyType};
 const panelFields={mark:['分节题字','.chapter-head h2 b'],title:['分节标题','.chapter-head h2 span'],label:['栏目小字','.chapter-label'],english:['英文小字','.colophon small']};
 const roleMap={

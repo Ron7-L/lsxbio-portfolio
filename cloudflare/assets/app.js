@@ -1,3 +1,4 @@
+import {mountSeriesFilter} from './series-filter.js';
 import {applyType} from './composition.js';
 import {mountExhibition} from './exhibition.js';
 import {api,esc as e,media,num,icon} from './shared.js';
@@ -19,9 +20,9 @@ function photoCard(p, collectionId=''){
 }
 function works(){
  const c=data.collections.find(x=>x.id===filter);
- view.innerHTML='<section class="inner">'+pageHead('全部作品','Photographs')+'<div class="filters">'+[{id:'all',title:'全部'},...data.collections].map(x=>'<button data-filter="'+e(x.id)+'" aria-pressed="'+(filter===x.id)+'">'+e(x.title)+'</button>').join('')+'</div><div class="workgrid">'+(c?c.photos.map(photo):data.photos).map(p=>photoCard(p,c?.id)).join('')+'</div></section>';
+ view.innerHTML='<section class="inner">'+pageHead('全部作品','Photographs')+'<div class="filters series-filter"></div><div class="workgrid">'+(c?c.photos.map(photo):data.photos).map(p=>photoCard(p,c?.id)).join('')+'</div></section>';
  applyType(view,'inner',data.folio?.textStyles?.inner);
- view.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;works()});
+ mountSeriesFilter(view.querySelector('.series-filter'),data.collections,filter,id=>{filter=id;works()});
 }
 function series(id){
  const c=data.collections.find(x=>x.id===id); if(!c)return missing();

@@ -28,7 +28,9 @@ function throttle(key,count,windowMs){
 async function body(req,max){
   const parts=[];let size=0;for await(const c of req){size+=c.length;if(size>max)fail(413,'文件或表单超出大小限制。');parts.push(c)}return Buffer.concat(parts)
 }
-async function json(req){try{return JSON.parse(await body(req,196608))}catch(e){if(e.status)throw e;fail(400,'表单格式不正确。')}}
+// A full homepage can contain 30,000 photo references plus draft publication confirmations.
+const FOLIO_BODY_BYTES=4*1024*1024;
+async function json(req,max=196608){try{return JSON.parse(await body(req,max))}catch(e){if(e.status)throw e;fail(400,'表单格式不正确。')}}
 function str(v,max,required=false){if(typeof v!=='string'||v.length>max||(required&&!v.trim()))fail(400,'请检查必填项或文字长度。');return v.trim()}
 function ids(v,kind){if(!Array.isArray(v)||v.length>3000||new Set(v).size!==v.length||v.some(id=>typeof id!=='string'||get(id)?.kind!==kind))fail(400,'引用的内容无效或重复。');return v}
 function clean(kind,v,old={}){
@@ -70,7 +72,7 @@ async function storePhoto(id,name,bytes){
 }
 const publicFiles=new Map([['/','index.html'],['/admin','admin.html'],['/admin/','admin.html'],['/app.js','app.js'],['/admin.js','admin.js'],['/shared.js','shared.js'],['/styles.css','styles.css'],['/admin.css','admin.css'],['/favicon.svg','favicon.svg']]);
 publicFiles.set('/library.js','library.js');
-for(const name of ['exhibition.js','folio-editor.js','exhibition.css','composition.js','media-picker.js','studio-preview.js','studio.css','dashboard-controls.js','upload-dialog.js'])publicFiles.set('/'+name,name);
+for(const name of ['exhibition.js','folio-editor.js','exhibition.css','composition.js','media-picker.js','studio-preview.js','studio.css','dashboard-controls.js','upload-dialog.js','series-filter.js'])publicFiles.set('/'+name,name);
 for(const name of ['MaShanZheng-Regular.ttf','inscriptions.woff2','OFL.txt'])publicFiles.set('/fonts/'+name,'fonts/'+name);
 publicFiles.set('/folio/credits.json','folio/credits.json');
 for(const name of houseImages)publicFiles.set('/folio/'+name+'.jpg','folio/'+name+'.jpg');
@@ -147,11 +149,18 @@ const route=async(req,res)=>{
     }
     return send(200,{previousRev:entry.rev,entry:get(entry.id)});
   }
-  if(m==='POST'&&p==='/api/admin/collections'){const v=await json(req),id=randomUUID();add(id,'collection',clean('collection',v));return send(201,{id})}
+  if(m==='POST'&&p==='/api/admin/collections'){
+    const v=await json(req),id=v?.creationId??randomUUID();
+    if(typeof id!=='string'||!receiptPattern.test(id))fail(400,'新建编号无效。');
+    const existing=get(id);
+    if(existing?.kind==='collection')return send(200,{id});
+    if(existing)fail(409,'新建编号已被使用。');
+    add(id,'collection',clean('collection',v));return send(201,{id});
+  }
   if(m==='POST'&&p==='/api/admin/discussion'){const v=await json(req);if(v.id&&get(v.id)?.kind!=='photo')fail(400,'作品不存在。');setPref(v.id?'discussion:'+v.id:'discussion',v.enabled===true);return send(200,{ok:true})}
   if(m==='POST'&&p==='/api/admin/moderate'){const v=await json(req);if(!['approved','rejected'].includes(v.status))fail(400,'审核状态无效。');db.prepare('UPDATE messages SET status=? WHERE id=?').run(v.status,str(v.id,80));return send(200,{ok:true})}
   const edit=p.match(/^\/api\/admin\/entries\/([\w-]+)$/);
-  if(m==='POST'&&edit){const v=await json(req),r=get(edit[1]);if(!r || r.kind==='ads')fail(404,'内容不存在。');if(v.rev!==r.rev)fail(409,'内容已在其他窗口更新，请刷新后重试。');
+  if(m==='POST'&&edit){const v=await json(req,edit[1]==='folio'?FOLIO_BODY_BYTES:undefined),r=get(edit[1]);if(!r || r.kind==='ads')fail(404,'内容不存在。');if(v.rev!==r.rev)fail(409,'内容已在其他窗口更新，请刷新后重试。');
     if(!['draft','publish','hide'].includes(v.action))fail(400,'操作无效。');if(v.action==='hide'&&!['collection','photo'].includes(r.kind))fail(400,'此模块不支持下架。');
     const draft=clean(r.kind,v.value,r.draft);
     if(r.kind==='collection'&&v.action==='publish'&&(!draft.photos.length||draft.photos.some(id=>!get(id).live)))fail(400,'请先发布所选作品，再发布系列。');
@@ -162,7 +171,8 @@ const route=async(req,res)=>{
       if(r.kind==='folio'&&v.action==='publish'){
         const pending=newPhotoRefs(draft,r.live).map(get).filter(p=>p?.kind==='photo'&&!p.live);
         const confirmations=v.publishPhotos??[];
-        if(!Array.isArray(confirmations)||pending.length!==confirmations.length||pending.some(p=>!confirmations.some(c=>c?.id===p.id&&c.rev===p.rev)))fail(409,'待发布照片有变化，请核对选片后重新发布。');
+        const confirmed=new Map(Array.isArray(confirmations)?confirmations.map(c=>[c?.id,c?.rev]):[]);
+        if(!Array.isArray(confirmations)||pending.length!==confirmations.length||pending.some(p=>confirmed.get(p.id)!==p.rev))fail(409,'待发布照片有变化，请核对选片后重新发布。');
         const publish=db.prepare('UPDATE entries SET live=draft,rev=rev+1 WHERE id=? AND live IS NULL');
         for(const photo of pending){publish.run(photo.id);updatedIds.push(photo.id)}
       }

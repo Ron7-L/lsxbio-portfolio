@@ -1,11 +1,12 @@
 import {showChoices,bindCardDrag,moveCard,animateReorder,installCardLight} from './dashboard-controls.js';
-import {newPhotoRefs,mergeUploadOrder} from './composition.js';
+import {newPhotoRefs,mergeUploadOrder,MAX_GALLERY_PHOTOS} from './composition.js';
 import {openUpload} from './upload-dialog.js';
 import {choosePhotos} from './media-picker.js';
 import {mountFolioEditor} from './folio-editor.js';
 import {api,esc as e,media,icon} from './shared.js';
-import {mountPhotoLibrary,revealPhoto, photoLibraryMarkup, photoReferences, photoStateLabel} from './library.js';
+import {mountPhotoLibrary,revealPhoto, photoLibraryMarkup, photoReferences, photoStateLabel,collectionLabels} from './library.js';
 const $=q=>document.querySelector(q),root=$('#dashboard');
+let creatingSeries=false,pendingSeriesId='';
 let model,tab='folio',selection={},editOrder=[],studio,formDirty=false;
 const navIcons={photos:'M3 5h18v14H3z M3 15l5-5 4 4 3-3 6 6',collections:'M3 7h7l2 2h9v11H3z M4 4h8l2 2h6',layout:'M3 4h18v4H3z M3 12h7v8H3z M14 12h7v8h-7z',folio:'M3 4h18v16H3z M14 4v16 M5 15l3-3 3 3',site:'M3 7h18 M3 17h18 M8 4v6 M16 14v6',discussion:'M3 4h18v13H8l-5 4z'};
 const navIcon=k=>'<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="'+navIcons[k]+'"/></svg>';
@@ -58,11 +59,16 @@ function cacheEntry(entry){
  if(index<0)model.entries.push(entry);else if(model.entries[index].rev<=entry.rev)model.entries[index]=entry;
 }
 function launchUpload(){
- const collections=all('collection').map(c=>'<option value="'+e(c.id)+'">'+e(c.draft.title)+'</option>').join('');
+ const labels=collectionLabels(all('collection'));
+ const collections=all('collection').map(c=>'<option value="'+e(c.id)+'">'+e(labels.get(c.id))+'</option>').join('');
  openUpload({
    destinations:galleryDestinations()+(collections?'<optgroup label="摄影系列">'+collections+'</optgroup>':''),
    onPhoto:cacheEntry,canView:canLeave,
    async place(destination,photos){
+     if(studio&&destination.startsWith('module:')){
+       const target=studio.read().modules.find(m=>m.id===destination.slice(7));
+       if(target&&mergeUploadOrder(target.photos,photos).length>MAX_GALLERY_PHOTOS)throw Error('该模块最多放 500 张照片。已上传的照片保存在作品库。');
+     }
      const result=await api('/api/admin/upload-placement','POST',{destination,photos});
      syncPlacement(result,destination,photos);cacheEntry(result.entry);
    },
@@ -88,6 +94,7 @@ async function savePlacement(folio,slot,ids){
  if(type==='module'){
    const module=value.modules?.find(m=>m.id===key);if(!module)throw Error('找不到所选模块。');
    module.photos=[...new Set([...module.photos,...ids])];
+   if(module.photos.length>MAX_GALLERY_PHOTOS)throw Error('该模块最多放 500 张照片，请先移出部分照片。');
  }else if(type==='plates'||type==='details'){
    value[type][Number(key)].image=ids[0];
  }else if(type==='hero'){
@@ -102,7 +109,7 @@ function placementFields(photo){
  const cards=['plates','details'].map(group=>'<optgroup label="'+(group==='plates'?'竖排系列':'影像选页')+'">'+f[group].map((c,i)=>'<option value="'+group+':'+i+'">'+e(c.title)+'</option>').join('')+'</optgroup>').join('');
  return '<div class="photo-placement"><label>放入首页模块<select id="photo-place"><option value="">选择位置</option>'+galleryDestinations()+hero+cards+'</select></label><button type="button" id="place-button">加入模块草稿</button></div>';
 }
-function options(arr,selected){return arr.map(r=>'<option value="'+r.id+'" '+(r.id===selected?'selected':'')+'>'+e(r.draft.title||r.id)+' · '+(r.kind==='photo'?photoStateLabel(r):r.live?'已发布':'草稿')+'</option>').join('')}
+function options(arr,selected){const labels=collectionLabels(arr.filter(r=>r.kind==='collection'));return arr.map(r=>'<option value="'+r.id+'" '+(r.id===selected?'selected':'')+'>'+e(labels.get(r.id)||r.draft.title||r.id)+' · '+(r.kind==='photo'?photoStateLabel(r):r.live?'已发布':'草稿')+'</option>').join('')}
 function editor(){
  const reg=$('#region');let pre='', r;
  if(tab==='photos'||tab==='collections'){
@@ -154,7 +161,17 @@ function editor(){
    finally{button.disabled=false}
  });
  listen('#choose','change',ev=>{if(!canLeave()){ev.target.value=selection[tab];return}selection[tab]=ev.target.value;render()});
- listen('#new-collection','click',async()=>{if(!canLeave())return;const v=await api('/api/admin/collections','POST',{title:'新系列',intro:'',photos:[],cover:''});selection.collections=v.id;await reload('已创建系列草稿。')});
+ listen('#new-collection','click',async ev=>{
+   if(creatingSeries||ev.detail>1||!canLeave())return;
+   const button=ev.currentTarget;
+   creatingSeries=true;button.disabled=true;pendingSeriesId||=crypto.randomUUID();
+   try{
+     const {id}=await api('/api/admin/collections','POST',{title:'新系列',intro:'',photos:[],cover:'',creationId:pendingSeriesId});
+     selection.collections=id;
+     await reload('已创建系列草稿。');pendingSeriesId='';
+     if(tab==='collections')$('#edit input[name=title]')?.select();
+   }finally{creatingSeries=false;button.disabled=false}
+ });
  if(!r)return;
  if(!studio)$('#edit').addEventListener('input',ev=>{if(ev.target.name)formDirty=true});
  if(tab==='collections'||tab==='layout'){

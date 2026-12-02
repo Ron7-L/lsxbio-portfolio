@@ -19,23 +19,26 @@ function studioPreview(host,entries,onText){
    const target=ev.target.closest('[data-edit-type]');
    if(target)onText(target.dataset.editType,target.closest('[data-card]')?.dataset.card);
  });
- let mobile=false,sectionId='hero';
+ let mobile=false,resizeTicket=0;
  function resize(){
    const width=mobile?390:1120;
+   frame.style.width=mobile?'min(100%,310px)':'100%';iframe.style.width=width+'px';
    const available=frame.clientWidth;if(!available)return;
    const scale=Math.min(available/width,1);
    const content=Math.max(240,Math.min(art.scrollHeight||480,mobile?650:620));
-   iframe.style.width=width+'px';iframe.style.height=content+'px';iframe.style.transform='scale('+scale+')';
-   frame.style.height=Math.ceil(content*scale)+'px';frame.style.width=mobile?'min(100%,310px)':'100%';
+   iframe.style.height=content+'px';iframe.style.transform='scale('+scale+')';
+   frame.style.height=Math.ceil(content*scale)+'px';
  }
- const observer=new ResizeObserver(resize);observer.observe(frame);observer.observe(art);
+ function scheduleResize(){
+   if(!resizeTicket)resizeTicket=requestAnimationFrame(()=>{resizeTicket=0;resize()});
+ }
+ const observer=new ResizeObserver(scheduleResize);observer.observe(frame);observer.observe(art);
  host.querySelectorAll('[data-device]').forEach(b=>b.onclick=()=>{
    mobile=b.dataset.device==='mobile';
    host.querySelectorAll('[data-device]').forEach(x=>x.setAttribute('aria-pressed',x===b));
-   resize();requestAnimationFrame(resize);
+   scheduleResize();
  });
  function render(folio,active){
-   sectionId=active;
    const photoRows=entries.filter(r=>r.kind==='photo');
    const publishedFolio=entries.find(r=>r.id==='folio')?.live;
    // A hidden module remains editable in the inspector.
@@ -51,14 +54,13 @@ function studioPreview(host,entries,onText){
      art.innerHTML=`<section class="inner"><div class="sectiontitle"><h1>${e(c?.title||'作品集')}</h1><span>Collection</span></div><p class="lead">${e(c?.intro||'')}</p>${p?`<article class="workcard"><img style="width:100%;max-height:280px;object-fit:cover" alt="" src="${media(p.id,'cover')}"><h3>${e(p.title)}</h3><p class="photo-caption">${e(p.notes)}</p></article><div class="detail-heading"><div><span class="place">${e(p.location||'拍摄地点')}</span><time class="taken">${e(p.taken||'拍摄年月')}</time></div></div>`:''}</section>`;
      applyType(art,'inner',folio.textStyles.inner);
    }else{
-     mountExhibition(art,{folio:inspectedFolio,photos,collections},id=>'#/photo/'+id);
-     art.querySelectorAll('[data-module]').forEach(section=>{if(section.dataset.module!==sectionId)section.remove()});
+     mountExhibition(art,{folio:inspectedFolio,photos,collections},id=>'#/photo/'+id,active);
      if(!art.querySelector('[data-module]'))art.innerHTML='<p style="padding:32px;color:#ddd">此模块中的卡片均已隐藏</p>';
    }
    for(const [role,[,selector]] of Object.entries(roleMap[active]||roleMap.gallery)){
      art.querySelectorAll(selector).forEach(el=>el.dataset.editType=role);
    }
-   resize();requestAnimationFrame(resize);
+   scheduleResize();
  }
- return {render,destroy:()=>observer.disconnect()};
+ return {render,destroy:()=>{observer.disconnect();cancelAnimationFrame(resizeTicket)}};
 }

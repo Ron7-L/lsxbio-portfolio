@@ -13,7 +13,7 @@ async function uploadPhoto(file,key=crypto.randomUUID()){
  if(!response.ok)throw Object.assign(Error(body.error||'上传失败，请重试。'),{status:response.status});
  return body.entry;
 }
-async function choosePhotos({entries,selected=[],multiple=false,house={},includeSamples=false,title='选择照片'}){
+async function choosePhotos({entries,selected=[],multiple=false,limit=Infinity,house={},includeSamples=false,title='选择照片'}){
  const picked=new Set(selected.filter(Boolean));
  const dlg=document.createElement('dialog');
  dlg.className='picker-dialog';dlg.setAttribute('aria-label',title);
@@ -28,14 +28,15 @@ async function choosePhotos({entries,selected=[],multiple=false,house={},include
    const q=search.value.trim().toLowerCase();
    const list=entries.filter(p=>p.kind==='photo'&&(includeSamples||!p.draft.demo)).map(p=>({id:p.id,title:p.draft.title,src:media(p.id),state:p.draft.demo?'样片':p.live?'':'草稿'})).reverse();
    for(const [id,title] of Object.entries(house))list.push({id,title,src:'/folio/'+id+'.jpg',state:'设计底图'});
-   grid.innerHTML=list.filter(p=>p.title.toLowerCase().includes(q)).map(p=>`<button type="button" data-id="${e(p.id)}" aria-pressed="${picked.has(p.id)}"><img loading="lazy" src="${p.src}" alt=""><span>${e(p.title)}</span>${p.state?'<small>'+p.state+'</small>':''}</button>`).join('')||'<p class="note">没有匹配的照片。</p>';
-   dlg.querySelector('.picked-count').textContent='已选 '+picked.size+' 张';
+   grid.innerHTML=list.filter(p=>p.title.toLowerCase().includes(q)).map(p=>`<button type="button" data-id="${e(p.id)}" aria-pressed="${picked.has(p.id)}" ${picked.size>=limit&&!picked.has(p.id)?'disabled':''}><img loading="lazy" src="${p.src}" alt=""><span>${e(p.title)}</span>${p.state?'<small>'+p.state+'</small>':''}</button>`).join('')||'<p class="note">没有匹配的照片。</p>';
+   dlg.querySelector('.picked-count').textContent='已选 '+picked.size+(Number.isFinite(limit)?' / '+limit:'')+' 张'+(picked.size>=limit?'，请先取消一张再换选':'');
    dlg.querySelector('[data-done]').disabled=busy;
  }
  function busyState(flag){busy=flag;dlg.querySelectorAll('footer button,[data-cancel],input[type=file]').forEach(b=>b.disabled=flag);grid.inert=flag}
  async function upload(files){
    if(busy||!files.length)return;
    if(!multiple&&files.length>1){status.textContent='此位置放一张照片，请选择一个文件。';return}
+   if(files.length>limit-picked.size){status.textContent='此模块最多 500 张，本次还能添加 '+Math.max(0,limit-picked.size)+' 张。';return}
    busyState(true);const errors=[];let count=0;
    for(const file of files){
      status.textContent=`正在处理 ${count+errors.length+1} / ${files.length} · ${file.name}`;

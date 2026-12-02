@@ -13,11 +13,18 @@ function chapterHead(mark,title,caption,translation) {
     <span class="colophon"><span class="chapter-label">${e(caption)}</span><small>${e(translation)}</small></span></header>`;
 }
 
-export function mountExhibition(view,data,workUrl) {
+export function mountExhibition(view,data,workUrl,onlyModule) {
   const {folio:f,photos,collections}=data;
   const available=new Set(photos.map(p=>p.id));
   const seriesLink=c=>'#/series/'+encodeURIComponent(c.id);
-  const workLink=p=>workUrl(p.id,collections.find(c=>c.photos.includes(p.id))?.id);
+  const wants=id=>!onlyModule||onlyModule===id;
+  const firstSeries=new Map(), coverSeries=new Map();
+  for(const collection of collections){
+    const cover=collection.photos.includes(collection.cover)?collection.cover:collection.photos[0];
+    if(cover&&!coverSeries.has(cover))coverSeries.set(cover,collection);
+    for(const id of collection.photos)if(!firstSeries.has(id))firstSeries.set(id,collection);
+  }
+  const workLink=p=>workUrl(p.id,firstSeries.get(p.id)?.id);
   function destination(target,fallback) {
     const c=collections.find(c=>c.id===target);
     if(c)return seriesLink(c);
@@ -39,31 +46,37 @@ export function mountExhibition(view,data,workUrl) {
         <span class="study-name">${e(card.title)}</span></div>
       <p>${e(card.caption)}</p></a>`;
   }
-  const plates=f.plates.map((c,i)=>c.visible?panel(c,i):'').join('');
-  const studies=f.details.map((c,i)=>c.visible?study(c,i):'').join('');
+  const plates=wants('plates')&&f.plates.map((c,i)=>c.visible?panel(c,i):'').join('');
+  const studies=wants('details')&&f.details.map((c,i)=>c.visible?study(c,i):'').join('');
   const sections=new Map();
   if(plates)sections.set('plates',chapterHead(f.plateMark,f.plateTitle,f.plateLabel??'摄影系列',f.plateEnglish??'PHOTOGRAPHIC SERIES')+'<div class="ink-panels">'+plates+'</div>');
   if(studies)sections.set('details',chapterHead(f.detailMark,f.detailTitle,f.detailLabel??'影像选页',f.detailEnglish??'SELECTED STUDIES')+'<div class="studies">'+studies+'</div>');
   const byId=new Map(photos.map(p=>[p.id,p]));
   for(const m of f.modules||[]){
+    if(!wants(m.id))continue;
     const items=m.photos.map(id=>byId.get(id)).filter(Boolean);
     const pictures=items.map(p=>`<a class="gallery-item" href="${workLink(p)}" aria-label="${e(p.title)}"><img src="${media(p.id,m.layout==='wide'?'cover':'thumb')}" alt="${e(p.alt)}" loading="lazy"><h3>${e(p.title)}</h3>${p.notes?'<p>'+e(p.notes)+'</p>':''}</a>`).join('');
     sections.set(m.id,`<div class="gallery-section"><h2 class="gallery-title">${e(m.title)}</h2>${m.intro?'<p class="gallery-intro">'+e(m.intro)+'</p>':''}<div class="gallery-photos ${m.layout==='wide'?'wide':''}">${pictures}</div></div>`);
   }
   const names={plates:'摄影系列',details:'影像选页',...Object.fromEntries((f.modules||[]).map(m=>[m.id,m.title]))};
-  const covers=collections.map(c=>c.photos.includes(c.cover)?c.cover:c.photos[0]);
-  const orderedIds=new Set([f.heroImage,f.secondHeroImage,f.thirdHeroImage,...covers]);
-  const uploads=new Map(photos.filter(p=>p.demo===false).map(p=>[p.id,p]));
-  const slides=[...orderedIds].map(id=>uploads.get(id)).filter(Boolean);
+  const slideSources=new Map();
+  for(const id of [f.heroImage,f.secondHeroImage,f.thirdHeroImage]){
+    if(id)slideSources.set(id,firstSeries.get(id));
+  }
+  for(const [id,series] of coverSeries){
+    if(!slideSources.has(id))slideSources.set(id,series);
+  }
+  const slides=[...slideSources.keys()].map(id=>byId.get(id)).filter(p=>p?.demo===false);
+  const slideLink=p=>workUrl(p.id,slideSources.get(p.id)?.id);
   const first=slides[0];
-  view.innerHTML=`<div class="exhibition">
-    <section class="opening" data-module="hero" aria-label="开篇影像" ${slides.length>1?'aria-roledescription="轮播"':''} style="--focus:${Number(f.focus)}%">
+  const hero=wants('hero')?`<section class="opening" data-module="hero" aria-label="开篇影像" ${slides.length>1?'aria-roledescription="轮播"':''} style="--focus:${Number(f.focus)}%">
       <div class="opening-frames">${first?`<img class="opening-img hero-img" fetchpriority="high" alt="${e(first.alt)}" src="${media(first.id,'cover')}">`:''}</div>
       <div class="opening-copy"><div class="title-slip"><p class="above-title">${e(f.eyebrow)}</p><h1>${e(f.title)}</h1><p class="below-title">${e(f.subtitle)}</p>
         <a class="hero-series" hidden><span></span> ${icon('arrow',13)}</a></div></div>
-      <div class="opening-foot">${first?`<a class="enter" href="${workLink(first)}">观影 ${icon('arrow',15)}</a>`:''}<p>${e(f.inscription)}</p>
+      <div class="opening-foot">${first?`<a class="enter" href="${slideLink(first)}">观影 ${icon('arrow',15)}</a>`:''}<p>${e(f.inscription)}</p>
       ${slides.length>1?`<div class="folio-pager"><button data-slide="-1" aria-label="上一张精选作品">${icon('left',15)}</button><span aria-live="polite">01 / ${num(slides.length)}</span><button data-slide="1" aria-label="下一张精选作品">${icon('right',15)}</button></div>`:''}</div>
-    </section>
+    </section>`:'';
+  view.innerHTML=`<div class="exhibition">${hero}
     ${orderedModules(f).filter(id=>sections.has(id)&&!f.hiddenModules?.includes(id)).map(id=>`<section data-module="${e(id)}" aria-label="${e(names[id])}">${sections.get(id)}</section>`).join('')}
   </div>`;
   for(const section of view.querySelectorAll('[data-module]')){
@@ -72,10 +85,11 @@ export function mountExhibition(view,data,workUrl) {
     for(const card of section.querySelectorAll('[data-card]'))applyType(card,id,f[id][Number(card.dataset.card)].textStyles);
   }
   const opening=view.querySelector('.opening');
+  if(!opening)return;
   const frames=opening.querySelector('.opening-frames');
   const seriesEntry=opening.querySelector('.hero-series');
   function showSeries(photo) {
-    const group=photo && collections.find(c=>c.photos.includes(photo.id));
+    const group=slideSources.get(photo?.id);
     seriesEntry.hidden=!group;
     if(group){
       seriesEntry.href=seriesLink(group);
@@ -97,7 +111,7 @@ export function mountExhibition(view,data,workUrl) {
     if(ticket!==revision||!opening.isConnected)return;
     const prev=frames.lastElementChild;
     frames.replaceChildren(prev,img);
-    opening.querySelector('.enter').href=workLink(next);
+    opening.querySelector('.enter').href=slideLink(next);
     showSeries(next);
     opening.querySelector('.folio-pager span').textContent=num(index+1)+' / '+num(slides.length);
     if(!motion.matches){
