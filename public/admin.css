@@ -89,3 +89,18 @@ small,.note{color:var(--muted)}small{font-size:11px}.note{font-size:12px}.note:e
 .upload-dialog [hidden]{display:none}
 @media(max-width:760px){.topbar{height:54px}.header-tools{gap:10px}.header-upload{min-height:40px}.upload-dialog form{padding-inline:14px}.topbar .crumb{font-size:.75rem}}
 @media(min-width:761px){.panel .inspector{top:76px}}
+
+#header-publish{white-space:nowrap;border-color:var(--edge);color:var(--gold)}
+.publication-dialog{width:min(460px,calc(100vw - 24px));max-height:85dvh;border:1px solid var(--edge);border-radius:18px;padding:clamp(18px,4vw,28px);color:var(--text);background:linear-gradient(125deg,#304047e8,#171c21f7 75%);box-shadow:0 24px 80px #0007;backdrop-filter:blur(22px)}
+.publication-dialog::backdrop{background:#0810189c}
+.publication-dialog header,.publication-dialog footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.publication-dialog h2{font-size:21px;margin:0}
+.publication-dialog header button{min-width:40px;font-size:19px}
+.publication-host{display:inline-block;margin:8px 0;color:var(--gold)}
+.publication-dialog p,.publication-dialog small{font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.publication-dialog small{color:var(--quiet)}
+.publication-state{border-top:1px solid var(--stroke);padding-top:16px;margin-top:18px}
+.publication-dialog .publication-note{color:#c5c8c8}
+.publication-dialog footer{justify-content:flex-end;margin-top:20px}
+.publication-dialog footer button{min-height:44px}
+@media(max-width:550px){.topbar:has(#header-publish) .crumb{display:none}.topbar .header-tools{width:100%;gap:6px}.header-tools .visit-site{margin-left:auto}.header-tools button,.header-tools .visit-site{padding-inline:9px;white-space:nowrap}}

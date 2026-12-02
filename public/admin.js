@@ -1,6 +1,7 @@
 import {showChoices,bindCardDrag,moveCard,animateReorder,installCardLight} from './dashboard-controls.js';
 import {newPhotoRefs,mergeUploadOrder,MAX_GALLERY_PHOTOS} from './composition.js';
 import {openUpload} from './upload-dialog.js';
+import {openPublication} from './publication-dialog.js';
 import {choosePhotos} from './media-picker.js';
 import {mountFolioEditor} from './folio-editor.js';
 import {api,esc as e,media,icon} from './shared.js';
@@ -39,6 +40,12 @@ function render(){
  root.innerHTML='<div class="shell"><aside class="sidebar">'+brand()+'<nav class="side" aria-label="工作室导航"><div class="nav-label">内容管理</div>'+nav(['folio','photos','collections','layout'])+'<div class="nav-label">设置</div>'+nav(['site','discussion'])+'</nav><div class="side-foot">'+(hero?'<a href="/" class="current-cover"><img alt="" src="'+media(hero.id)+'"><span><small>当前首页首图</small><strong>'+e(hero.live?.title||hero.draft.title)+'</strong></span></a>':'')+'<button type="button" id="logout">退出登录</button></div></aside><section class="panel" data-panel="'+tab+'"><header class="topbar"><div class="crumb">本机摄影工作室</div><div class="header-tools"><button type="button" id="header-upload" class="header-upload solid" aria-haspopup="dialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>上传照片</button><a class="visit-site" href="/" target="_blank" rel="noopener">查看网站 '+icon('out',14)+'</a></div></header><div class="page-heading"><div><h1>'+tabs[tab]+'</h1><p>'+hints[tab]+'</p></div><div class="page-actions"></div></div><p id="status" role="status"></p><div id="region"></div></section></div>';
  root.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(b.dataset.tab===tab||!canLeave())return;tab=b.dataset.tab;history.replaceState(null,'','#'+tab);render()});listen('#logout','click',async()=>{if(!canLeave())return;await api('/api/logout','POST');login()});
  $('#header-upload').onclick=launchUpload;
+ const publish=document.createElement('button');
+ publish.type='button';publish.id='header-publish';publish.textContent='发布到主站';
+ publish.setAttribute('aria-haspopup','dialog');
+ publish.onclick=()=>openPublication({dirty:hasEdits()});
+ $('#header-upload').after(publish);
+ $('.visit-site').firstChild.textContent='本机预览 ';
  if(tab==='discussion')discussion();else editor();
  showChoices(root);
 }
@@ -123,7 +130,7 @@ function editor(){
  if(d&&tab==='collections')fields=text('title','系列标题',d.title,100,true)+area('intro','系列简介',d.intro,1500)+'<h2>系列里的作品</h2><div id="ordered"></div><input type="hidden" name="cover" id="cover">';
  if(d&&tab==='layout')fields='<p class="note">选择公开展示的系列，调整作品集筛选与首页轮播的顺序。首页题签可在「首页编排」中单独指定链接。</p><div id="ordered"></div>';
  if(d&&tab==='site')fields=text('name','网站名称',d.name,60,true)+area('about','摄影师简介',d.about,3000)+text('copyright','版权署名',d.copyright,100,true)+text('contact','授权联系方式',d.contact,160)+text('signature','新上传照片的水印署名',d.signature,60,true);
- reg.innerHTML=pre+(r?'<form id="edit">'+fields+'<div class="actions"><button data-action="draft" type="submit">保存草稿</button><button data-action="publish" type="submit" class="solid">发布</button>'+(['photo','collection'].includes(r.kind)?'<button type="button" id="hide" '+(r.live?'':'hidden')+'>下架「'+e(r.live?.title||d.title)+'」</button>':'')+'</div></form>':'<p>暂无内容。</p>');
+ reg.innerHTML=pre+(r?'<form id="edit">'+fields+'<div class="actions"><button data-action="draft" type="submit">保存草稿</button><button data-action="publish" type="submit" class="solid">发布到本机</button>'+(['photo','collection'].includes(r.kind)?'<button type="button" id="hide" '+(r.live?'':'hidden')+'>下架「'+e(r.live?.title||d.title)+'」</button>':'')+'</div></form>':'<p>暂无内容。</p>');
  if(tab==='folio'&&r)studio=mountFolioEditor($('#edit'),d,model.entries);
  const refreshLibrary=()=>mountPhotoLibrary(reg,all('photo'),all('collection'),r?.id,id=>{
    if(selection.photos!==id){if(!canLeave())return;selection.photos=id;render()}
@@ -147,7 +154,7 @@ function editor(){
  if(tab==='folio'&&r){
    const bar=$('#edit .actions');bar.className='actions heading-actions';
    bar.querySelectorAll('[type=submit]').forEach(b=>b.setAttribute('form','edit'));
-   bar.querySelector('[data-action=publish]').textContent='发布首页';
+   bar.querySelector('[data-action=publish]').textContent='发布首页到本机';
    document.querySelector('.page-actions').append(bar);
  }
  listen('#place-button','click',async ev=>{
@@ -242,7 +249,7 @@ function editor(){
     }
     if(!form.isConnected)return;
     r=result.entries.find(entry=>entry.id===r.id);
-    const message={draft:'草稿已保存。',publish:'已发布，可在前台查看。',hide:'已下架。'}[action];
+    const message={draft:'草稿已保存。',publish:'已发布到本机，可预览或发布到主站。',hide:'已下架。'}[action];
     if(JSON.stringify(v)===JSON.stringify(readValue())){
       render();
       say(message);

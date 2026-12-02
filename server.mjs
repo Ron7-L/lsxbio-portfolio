@@ -4,15 +4,18 @@ import {fileURLToPath} from 'node:url';
 import {randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
 import {readFile,writeFile,rm} from 'node:fs/promises';
 import {openStore} from './lib/store.mjs';
+import {createPublisher} from './lib/publication.mjs';
 import {createFiles,MAX_BYTES,MAX_PIXELS} from './lib/media.mjs';
 import {houseImages,cleanFolio} from './lib/folio.mjs';
 import {newPhotoRefs,mergeUploadOrder} from './public/composition.js';
 
 const root=fileURLToPath(new URL('.',import.meta.url));
+try {process.loadEnvFile(path.join(root,'.env'))} catch(error) {if(error.code!=='ENOENT')throw error}
 const port=Number(process.env.PORT||8787);
 const origin='http://127.0.0.1:'+port;
 const storage=process.env.PORTFOLIO_DATA||path.join(root,'.local');
 const store=await openStore(root,storage);
+const publisher=createPublisher(store);
 const {db,get,add,pref,setPref}=store;
 const passFile=path.join(storage,'admin-password.txt');
 try {await writeFile(passFile,randomBytes(18).toString('base64url'),{flag:'wx',mode:0o600})} catch(e){if(e.code!=='EEXIST')throw e}
@@ -72,7 +75,7 @@ async function storePhoto(id,name,bytes){
 }
 const publicFiles=new Map([['/','index.html'],['/admin','admin.html'],['/admin/','admin.html'],['/app.js','app.js'],['/admin.js','admin.js'],['/shared.js','shared.js'],['/styles.css','styles.css'],['/admin.css','admin.css'],['/favicon.svg','favicon.svg']]);
 publicFiles.set('/library.js','library.js');
-for(const name of ['exhibition.js','folio-editor.js','exhibition.css','composition.js','media-picker.js','studio-preview.js','studio.css','dashboard-controls.js','upload-dialog.js','series-filter.js'])publicFiles.set('/'+name,name);
+for(const name of ['exhibition.js','folio-editor.js','exhibition.css','composition.js','media-picker.js','studio-preview.js','studio.css','dashboard-controls.js','upload-dialog.js','series-filter.js','publication-dialog.js'])publicFiles.set('/'+name,name);
 for(const name of ['MaShanZheng-Regular.ttf','inscriptions.woff2','OFL.txt'])publicFiles.set('/fonts/'+name,'fonts/'+name);
 publicFiles.set('/folio/credits.json','folio/credits.json');
 for(const name of houseImages)publicFiles.set('/folio/'+name+'.jpg','folio/'+name+'.jpg');
@@ -110,6 +113,15 @@ const route=async(req,res)=>{
   if(m==='POST'&&p==='/api/report'){throttle('report',10,60000);const v=await json(req);db.prepare("UPDATE messages SET status='reported' WHERE id=? AND status='approved'").run(str(v.id,80));return send(200,{ok:true})}
   if(!p.startsWith('/api/admin'))fail(404,'页面不存在。');
   if(!auth)fail(401,'请使用本机管理口令登录。');
+  if(p==='/api/admin/publication'&&m==='GET'){
+    const {photos,collections}=store.catalog();
+    return send(200,{...publisher.status(),selection:{photos:photos.length,collections:collections.length}});
+  }
+  if(p==='/api/admin/publication'&&m==='POST'){
+    const {mode}=await json(req);
+    if(!['publish','verify'].includes(mode))fail(400,'发布操作无效。');
+    return send(202,publisher.start(mode));
+  }
   if(m==='GET'&&p==='/api/admin/preview'){
     const entry=get(url.searchParams.get('id')||'');
     if(!entry || !['photo','collection','folio'].includes(entry.kind)) fail(404,'预览内容不存在。');

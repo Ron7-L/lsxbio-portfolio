@@ -3,7 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": {"node": ">=22.13.0"},
-  "scripts": {"dev": "node server.mjs", "start": "node server.mjs"},
-  "dependencies": {"sharp": "^0.34.5"}
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "sharp": "^0.34.5",
+    "wrangler": "4.170.0"
+  }
 }
