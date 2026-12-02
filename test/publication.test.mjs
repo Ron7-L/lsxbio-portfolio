@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {openStore} from '../lib/store.mjs';
-import {createPublisher, stagePublication, verifyRelease} from '../lib/publication.mjs';
+import {createPublisher, stagePublication, verifyRelease, wranglerEnvironment} from '../lib/publication.mjs';
 import worker from '../cloudflare/worker.mjs';
 
 async function setup(t) {
@@ -26,6 +26,29 @@ async function setup(t) {
   return {base,store};
 }
 
+test('a publisher with only a token is configured and inherited settings cannot redirect a release',async t=>{
+  const {store}=await setup(t);
+  const values={CLOUDFLARE_API_TOKEN:process.env.CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID:process.env.CLOUDFLARE_ACCOUNT_ID};
+  t.after(()=>{
+    for(const [key,value] of Object.entries(values)){
+      if(value===undefined) delete process.env[key]; else process.env[key]=value;
+    }
+  });
+  delete process.env.CLOUDFLARE_ACCOUNT_ID;
+  delete process.env.CLOUDFLARE_API_TOKEN;
+  const publisher=createPublisher(store);
+  assert.equal(publisher.status().configured,false);
+  process.env.CLOUDFLARE_API_TOKEN='test-only';
+  assert.equal(publisher.status().configured,true);
+  const env=wranglerEnvironment('output.jsonl',{
+    CLOUDFLARE_API_TOKEN:'test-only', cloudflare_account_id:'other', CF_ACCOUNT_ID:'other',
+    CLOUDFLARE_ENV:'staging', WRANGLER_CI_OVERRIDE_NAME:'another-worker'
+  });
+  assert.equal(env.CLOUDFLARE_ACCOUNT_ID,'f0cb04ed8fabbf1809b553b9e9bee515');
+  assert.equal(env.CLOUDFLARE_API_TOKEN,'test-only');
+  for(const key of ['cloudflare_account_id','CF_ACCOUNT_ID','CLOUDFLARE_ENV','WRANGLER_CI_OVERRIDE_NAME']) assert.equal(env[key],undefined);
+});
+
 test('release contains only live data and renditions; oversize panorama is byte-exact including partial reads',async t=>{
   const {base,store} = await setup(t);
   const staged = path.join(base,'release');
@@ -33,6 +56,9 @@ test('release contains only live data and renditions; oversize panorama is byte-
   input.fill(0xaa,16*1024*1024);
   await writeFile(path.join(store.media,'public-one/full.jpg'),input);
   const digest = await stagePublication(staged,store.media,store.catalog(),'snapshot-id');
+  const config = JSON.parse(await readFile(path.join(staged,'wrangler.json'),'utf8'));
+  assert.equal(config.account_id,wranglerEnvironment('output.jsonl').CLOUDFLARE_ACCOUNT_ID);
+  assert.equal(config.name,'lsxbio-site');
   const assets = path.join(staged,'assets');
   const bytes = await readFile(path.join(assets,'data/catalog.json'));
   assert.equal(createHash('sha256').update(bytes).digest('hex'),digest);

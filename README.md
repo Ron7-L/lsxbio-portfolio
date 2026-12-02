@@ -33,10 +33,9 @@ git diff baseline-2026-12-01..main -- README.md
 
 ## 从后台发布到 lsxbio.com
 
-在运行后台的电脑上执行 `npm ci`。在仓库根目录创建 `.env` 并设置以下两个值，也可直接设置同名的服务进程环境变量。
+在运行后台的电脑上执行 `npm ci`。正式站的账号 ID 和 Worker 名称已固定在 `cloudflare/wrangler.json`。管理员只需在仓库根目录的 `.env` 或服务进程的环境变量中设置一次发布令牌。
 
 ```dotenv
-CLOUDFLARE_ACCOUNT_ID=正式站所属的账号ID
 CLOUDFLARE_API_TOKEN=用于编辑该账号Workers脚本的API令牌
 ```
 

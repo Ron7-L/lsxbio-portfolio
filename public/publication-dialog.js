@@ -36,7 +36,7 @@ export function openPublication({dirty}) {
     date.textContent = state.lastConfirmed ? '上次确认上线　' + new Date(state.lastConfirmed).toLocaleString('zh-CN',{hour12:false}) : '';
     let hint = state.error || '';
     if (state.busy) hint = '可以关闭此窗口。后台服务器需保持运行，直到发布完成。';
-    else if (!state.configured) hint = '请在后台服务器设置 CLOUDFLARE_ACCOUNT_ID 和 CLOUDFLARE_API_TOKEN，重启后台后即可发布。';
+    else if (!state.configured) hint = '此后台固定发布到 lsxbio.com。请管理员在服务器配置一次 CLOUDFLARE_API_TOKEN，然后重启后台。';
     else if (dirty) hint = '当前页面有未保存的修改。请先完成本机编辑，再发布到主站。';
     note.textContent = hint;
     submit.disabled = sending || state.busy || !state.configured || dirty;
