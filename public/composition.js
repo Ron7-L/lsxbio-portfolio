@@ -36,3 +36,15 @@ function applyType(host,group,styles={}){
    }
  }
 }
+
+// Preserve the existing card order. On retry, insert recovered photos before
+// the next photo from the same selection that was already placed.
+export function mergeUploadOrder(existing,batch){
+  const present=new Set(existing),before=new Map();
+  let pending=[];
+  for(const id of batch){
+    if(present.has(id)){if(pending.length){before.set(id,pending);pending=[]}}
+    else pending.push(id);
+  }
+  return existing.flatMap(id=>[...(before.get(id)||[]),id]).concat(pending);
+}

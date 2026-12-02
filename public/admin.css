@@ -63,3 +63,29 @@ small,.note{color:var(--muted)}small{font-size:11px}.note{font-size:12px}.note:e
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 
 #edit[hidden],#hide[hidden]{display:none}
+
+/* Shared workspace actions stay within reach while editing long pages. */
+.topbar{position:sticky;top:0;z-index:12;background:var(--header-glass,rgba(20,28,32,.94));backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);gap:12px}
+.header-tools{display:flex;align-items:center;gap:14px}
+.header-upload{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;white-space:nowrap}
+.header-upload svg{flex:none}
+#edit,.library-card{scroll-margin-top:80px}
+.upload-dialog{width:min(490px,calc(100vw - 24px));height:fit-content;max-height:min(88dvh,740px);padding:0}
+.upload-dialog header{flex:none}
+.upload-dialog form{display:flex;flex-direction:column;gap:14px;margin:0;min-height:0;padding:14px 20px 18px;overflow:auto}
+.upload-dialog fieldset{display:grid;gap:9px;min-width:0;margin:0;padding:0;border:0}
+.upload-dialog .drop-zone{min-height:76px;min-width:0}
+.upload-dialog .drop-zone:focus-within{outline:2px solid var(--gold);outline-offset:2px}
+.upload-dialog fieldset:disabled .drop-zone{opacity:.66}
+.upload-dialog .note,.upload-result{margin:0}
+.upload-queue{padding:0;margin:0;list-style:none;min-height:0;max-height:29dvh;overflow:auto;flex:0 1 auto}
+.upload-queue:empty,.upload-result:empty{display:none}
+.upload-queue li{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:1px solid var(--stroke);padding:7px 2px}
+.upload-queue li span{min-width:0;overflow-wrap:anywhere;font-size:.86rem}
+.upload-queue li small{color:var(--muted);text-align:right;max-width:55%;flex-shrink:0}
+.upload-queue [data-state=error] small{color:#ffc6a5}
+.upload-result{font-size:.86rem;overflow-wrap:anywhere}
+.upload-dialog footer{display:flex;justify-content:flex-end;gap:8px}
+.upload-dialog [hidden]{display:none}
+@media(max-width:760px){.topbar{height:54px}.header-tools{gap:10px}.header-upload{min-height:40px}.upload-dialog form{padding-inline:14px}.topbar .crumb{font-size:.75rem}}
+@media(min-width:761px){.panel .inspector{top:76px}}

@@ -2,11 +2,11 @@ import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
-import {readFile,writeFile} from 'node:fs/promises';
+import {readFile,writeFile,rm} from 'node:fs/promises';
 import {openStore} from './lib/store.mjs';
 import {createFiles,MAX_BYTES,MAX_PIXELS} from './lib/media.mjs';
 import {houseImages,cleanFolio} from './lib/folio.mjs';
-import {newPhotoRefs} from './public/composition.js';
+import {newPhotoRefs,mergeUploadOrder} from './public/composition.js';
 
 const root=fileURLToPath(new URL('.',import.meta.url));
 const port=Number(process.env.PORT||8787);
@@ -46,9 +46,31 @@ function clean(kind,v,old={}){
   }
   fail(400,'未知模块。');
 }
+const receiptPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const writingPhotos=new Map();
+async function storePhoto(id,name,bytes){
+  const pending=writingPhotos.get(id);
+  if(pending)await pending;
+  const previous=get(id);
+  if(previous){
+    if(previous.kind!=='photo'||!(await readFile(path.join(store.media,id,'original'))).equals(bytes))
+      fail(409,'这次上传的文件已经改变，请重新选片。');
+    return {status:200,entry:previous};
+  }
+  const write=(async()=>{
+    let dimensions;
+    try{dimensions=await createFiles(store.media,id,bytes,get('site').live.signature)}
+    catch(error){if(error.code)throw error;fail(422,'无法读取图片。请选择完整的单帧 JPG、PNG 或 WebP，最多 1.28 亿像素，短边至少 64 像素。')}
+    try{add(id,'photo',{...dimensions,title:name,location:'',alt:name,notes:'',credit:'',source:'',license:'',demo:false})}
+    catch(error){await rm(path.join(store.media,id),{recursive:true,force:true});throw error}
+    return {status:201,entry:get(id)};
+  })();
+  writingPhotos.set(id,write);
+  try{return await write}finally{writingPhotos.delete(id)}
+}
 const publicFiles=new Map([['/','index.html'],['/admin','admin.html'],['/admin/','admin.html'],['/app.js','app.js'],['/admin.js','admin.js'],['/shared.js','shared.js'],['/styles.css','styles.css'],['/admin.css','admin.css'],['/favicon.svg','favicon.svg']]);
 publicFiles.set('/library.js','library.js');
-for(const name of ['exhibition.js','folio-editor.js','exhibition.css','composition.js','media-picker.js','studio-preview.js','studio.css','dashboard-controls.js'])publicFiles.set('/'+name,name);
+for(const name of ['exhibition.js','folio-editor.js','exhibition.css','composition.js','media-picker.js','studio-preview.js','studio.css','dashboard-controls.js','upload-dialog.js'])publicFiles.set('/'+name,name);
 for(const name of ['MaShanZheng-Regular.ttf','inscriptions.woff2','OFL.txt'])publicFiles.set('/fonts/'+name,'fonts/'+name);
 publicFiles.set('/folio/credits.json','folio/credits.json');
 for(const name of houseImages)publicFiles.set('/folio/'+name+'.jpg','folio/'+name+'.jpg');
@@ -104,9 +126,26 @@ const route=async(req,res)=>{
   }
   if(m==='POST'&&p==='/api/admin/upload'){
     const name=str(url.searchParams.get('title')||'未命名作品',120,true);
-    const bytes=await body(req,MAX_BYTES),id=randomUUID();let dims;
-    try{dims=await createFiles(store.media,id,bytes,get('site').live.signature)}catch{fail(422,`图片处理失败。支持单帧 JPG、PNG、WebP，限制为 ${MAX_BYTES / 1024 ** 2} MiB、${MAX_PIXELS / 10_000} 万像素，短边至少 64 像素。`)}
-    add(id,'photo',{...dims,title:name,location:'',alt:name,notes:'',credit:'',source:'',license:'',demo:false});return send(201,{id,entry:get(id)});
+    const id=req.headers['x-upload-id']??randomUUID();
+    if(!receiptPattern.test(id))fail(400,'上传编号无效，请重新选片。');
+    if(Number(req.headers['content-length'])>MAX_BYTES)fail(413,'每张照片最多 36 MiB。');
+    const {status,entry}=await storePhoto(id,name,await body(req,MAX_BYTES));
+    return send(status,{id,entry});
+  }
+  if(m==='POST'&&p==='/api/admin/upload-placement'){
+    const v=await json(req),photoIds=ids(v.photos,'photo');
+    const moduleId=typeof v.destination==='string'&&v.destination.startsWith('module:')?v.destination.slice(7):null;
+    const entry=get(moduleId===null?str(v.destination,100,true):'folio');
+    if(!entry||(moduleId===null&&entry.kind!=='collection'))fail(404,'所选系列已不存在。');
+    const value=entry.draft,target=moduleId===null?value:value.modules?.find(item=>item.id===moduleId);
+    if(!target)fail(404,'所选首页模块已不存在。');
+    const photos=mergeUploadOrder(target.photos,photoIds);
+    if(photos.length!==target.photos.length){
+      target.photos=photos;
+      const draft=clean(entry.kind,value);
+      db.prepare('UPDATE entries SET draft=?,rev=rev+1 WHERE id=?').run(JSON.stringify(draft),entry.id);
+    }
+    return send(200,{previousRev:entry.rev,entry:get(entry.id)});
   }
   if(m==='POST'&&p==='/api/admin/collections'){const v=await json(req),id=randomUUID();add(id,'collection',clean('collection',v));return send(201,{id})}
   if(m==='POST'&&p==='/api/admin/discussion'){const v=await json(req);if(v.id&&get(v.id)?.kind!=='photo')fail(400,'作品不存在。');setPref(v.id?'discussion:'+v.id:'discussion',v.enabled===true);return send(200,{ok:true})}

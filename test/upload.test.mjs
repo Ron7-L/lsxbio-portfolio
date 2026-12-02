@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {mkdtemp,readFile,readdir,rm} from 'node:fs/promises';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {fileURLToPath} from 'node:url';
+import sharp from 'sharp';
+
+const root=fileURLToPath(new URL('../',import.meta.url));
+test('photo upload, retry and draft placement through the HTTP service',async t=>{
+  const dir=await mkdtemp(path.join(os.tmpdir(),'lsxbio-upload-test-'));
+  const socket=net.createServer();
+  socket.listen(0,'127.0.0.1');
+  await once(socket,'listening');
+  const port=socket.address().port;
+  await new Promise(resolve=>socket.close(resolve));
+  const origin='http://127.0.0.1:'+port;
+  let child,exited,cookie,firstId;
+  async function stop(){if(child){child.kill();await exited;child=null}}
+  t.after(async()=>{await stop();await rm(dir,{recursive:true,force:true})});
+  async function start(){
+    child=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,PORT:String(port),PORTFOLIO_DATA:dir},windowsHide:true,stdio:'ignore'});
+    exited=once(child,'exit');
+    let ready=false;
+    for(let i=0;i<400&&!ready;i++){
+      if(child.exitCode!==null)throw Error('Test server stopped during startup');
+      try{ready=(await fetch(origin+'/api/catalog')).ok}catch{}
+      if(!ready)await delay(100);
+    }
+    assert(ready);
+    const password=(await readFile(path.join(dir,'admin-password.txt'),'utf8')).trim();
+    const res=await fetch(origin+'/api/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({password})});
+    assert.equal(res.status,200);cookie=res.headers.get('set-cookie').split(';')[0];
+  }
+  const upload=(bytes,id=randomUUID(),title='新作品')=>fetch(origin+'/api/admin/upload?title='+encodeURIComponent(title),
+    {method:'POST',headers:{Cookie:cookie,Origin:origin,'X-Upload-Id':id},body:bytes});
+  const entries=async()=>(await (await fetch(origin+'/api/admin?messages=none',{headers:{Cookie:cookie}})).json()).entries;
+  const post=(route,value)=>fetch(origin+route,{method:'POST',headers:{Cookie:cookie,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(value)});
+  const media=path.join(dir,'media');
+  const source=sharp({create:{width:96,height:64,channels:4,background:'#66995500'}});
+  const png=await source.clone().png().toBuffer(),webp=await source.clone().webp().toBuffer();
+  const rotated=await source.clone().jpeg().withMetadata({orientation:6}).toBuffer();
+  await start();
+  await t.test('simultaneous retries share one original and draft, conflicting bytes are rejected',async()=>{
+    firstId=randomUUID();const before=(await entries()).length;
+    const responses=await Promise.all([upload(png,firstId),upload(png,firstId)]);
+    assert.deepEqual(responses.map(r=>r.status).sort(),[200,201]);
+    for(const res of responses)assert.equal((await res.json()).entry.live,null);
+    assert.equal((await entries()).length,before+1);
+    assert.deepEqual(await readFile(path.join(media,firstId,'original')),png);
+    assert.equal((await upload(webp,firstId)).status,409);
+    const {data}=await sharp(path.join(media,firstId,'thumb.jpg')).raw().toBuffer({resolveWithObject:true});
+    assert(data[0]>245&&data[1]>245&&data[2]>245,'transparent pixels are flattened onto white');
+    assert.equal((await fetch(origin+'/media/'+firstId+'/thumb')).status,404);
+    assert.equal((await fetch(origin+'/media/'+firstId+'/thumb',{headers:{Cookie:cookie}})).status,200);
+  });
+  await t.test('WebP and EXIF-rotated JPEG keep the original and correct viewing dimensions',async()=>{
+    for(const [bytes,width,height] of [[webp,96,64],[rotated,64,96]]){
+      const res=await upload(bytes);assert.equal(res.status,201);
+      const {entry}=await res.json();assert.equal(entry.draft.width,width);assert.equal(entry.draft.height,height);
+      assert.deepEqual(await readFile(path.join(media,entry.id,'original')),bytes);
+      for(const size of ['thumb','cover','full']){
+        const meta=await sharp(path.join(media,entry.id,size+'.jpg')).metadata();
+        assert.equal(meta.width,width);assert.equal(meta.height,height);assert.equal(meta.format,'jpeg');
+      }
+    }
+  });
+  await t.test('empty, corrupt, truncated, GIF, animated WebP and 63 px files leave no drafts or partial originals',async()=>{
+    const frameSize=64*64*3;
+    const animated=await sharp(Buffer.concat([Buffer.alloc(frameSize,0),Buffer.alloc(frameSize,255)]),
+      {raw:{width:64,height:128,channels:3,pageHeight:64}}).webp({delay:[100,100]}).toBuffer();
+    assert.equal((await sharp(animated).metadata()).pages,2);
+    const before=(await entries()).length,dirs=(await readdir(media)).sort();
+    for(const bytes of [Buffer.alloc(0),Buffer.from('invalid'),rotated.subarray(0,Math.floor(rotated.length/2)),await source.clone().gif().toBuffer(),animated,await source.clone().resize(100,63).png().toBuffer()]){
+      assert.equal((await upload(bytes)).status,422);
+    }
+    assert.equal((await entries()).length,before);assert.deepEqual((await readdir(media)).sort(),dirs);
+  });
+  await t.test('collection appends merge across tabs, preserve live content and tolerate retries',async()=>{
+    const collection=(await entries()).find(r=>r.kind==='collection');
+    const secondId=(await (await upload(webp)).json()).id;
+    const place=photos=>post('/api/admin/upload-placement',{destination:collection.id,photos});
+    const responses=await Promise.all([place([firstId]),place([secondId])]);
+    assert.deepEqual(responses.map(r=>r.status),[200,200]);
+    const saved=(await entries()).find(r=>r.id===collection.id);
+    assert.deepEqual(saved.live,collection.live);assert.equal(saved.draft.cover,collection.draft.cover);
+    assert.deepEqual(saved.draft.photos.slice(0,-2),collection.draft.photos);
+    assert.deepEqual(new Set(saved.draft.photos.slice(-2)),new Set([firstId,secondId]));
+    assert.equal((await (await place([firstId])).json()).entry.rev,saved.rev);
+    const recoveredId=(await (await upload(png)).json()).id;
+    const retry=(await (await place([recoveredId,secondId])).json()).entry;
+    const anchor=retry.draft.photos.indexOf(secondId);
+    assert.equal(retry.draft.photos[anchor-1],recoveredId);
+    assert.deepEqual(retry.draft.photos.filter(id=>id!==recoveredId),saved.draft.photos);
+    assert.equal((await place([randomUUID()])).status,400);
+    assert.equal((await post('/api/admin/upload-placement',{destination:'module:m-removed',photos:[firstId]})).status,404);
+  });
+  await t.test('guest access to all three renditions follows publish and hide actions',async()=>{
+    const res=await upload(png);let {entry}=await res.json();
+    for(const action of ['draft','publish','hide']){
+      const edit=await post('/api/admin/entries/'+entry.id,{action,rev:entry.rev,value:entry.draft});
+      assert.equal(edit.status,200);entry=(await edit.json()).entries[0];
+      for(const variant of ['thumb','cover','full']){
+        const guest=await fetch(origin+'/media/'+entry.id+'/'+variant,{method:'HEAD'});
+        assert.equal(guest.status,action==='publish'?200:404);
+      }
+    }
+    assert.deepEqual(await readFile(path.join(media,entry.id,'original')),png);
+  });
+  await t.test('saved drafts and upload receipts survive a server restart',async()=>{
+    await stop();await start();const before=(await entries()).length;
+    assert.equal((await upload(png,firstId)).status,200);assert.equal((await entries()).length,before);
+    assert.deepEqual(await readFile(path.join(media,firstId,'original')),png);
+    assert.equal((await fetch(origin+'/api/admin/upload',{method:'POST',headers:{Origin:origin},body:png})).status,401);
+  });
+});

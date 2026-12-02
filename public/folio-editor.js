@@ -1,5 +1,5 @@
 import {esc as e,media} from './shared.js';
-import {fonts,roleMap,orderedModules,photoRefs} from './composition.js';
+import {fonts,roleMap,orderedModules,photoRefs,mergeUploadOrder} from './composition.js';
 import {choosePhotos} from './media-picker.js';
 import {showChoices,bindCardDrag,moveCard,animateReorder} from './dashboard-controls.js';
 import {studioPreview} from './studio-preview.js';
@@ -229,5 +229,9 @@ function mountFolioEditor(form,value,entries){
    else sort(kind,Number(key),Number(to));
  });
  select(active);
- return {read:()=>structuredClone(f),dirty:()=>dirty,destroy:()=>{cancelAnimationFrame(drawTicket);preview.destroy()}};
+ function appendUploaded(moduleId,photos){
+   const target=f.modules.find(item=>item.id===moduleId);
+   if(target){target.photos=mergeUploadOrder(target.photos,photos);moduleList();inspector();updatePreview()}
+ }
+ return {appendUploaded,refreshAssets:drawAssets,read:()=>structuredClone(f),dirty:()=>dirty,destroy:()=>{cancelAnimationFrame(drawTicket);preview.destroy()}};
 }

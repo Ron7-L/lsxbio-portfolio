@@ -14,6 +14,11 @@ export function photoStateLabel(entry) {
   return stateLabels[publicationState(entry)];
 }
 
+export function revealPhoto(photos,id){
+  const index=photos.findIndex(photo=>photo.id===id);
+  Object.assign(filters,{query:'',state:'',collection:'',page:Math.max(0,Math.floor(index/pageSize))});
+}
+
 export function photoLibraryMarkup() {
   return `<section class="library" aria-label="作品筛选">
     <div class="library-filters">

@@ -1,11 +1,16 @@
 import {esc as e,media} from './shared.js';
 export {uploadPhoto,choosePhotos};
 
-async function uploadPhoto(file){
- const title=file.name.replace(/\.[^.]+$/,'').slice(0,120)||'新作品';
- const response=await fetch('/api/admin/upload?title='+encodeURIComponent(title),{method:'POST',body:file});
- const body=await response.json();
- if(!response.ok)throw Error(body.error||'上传失败');
+async function uploadPhoto(file,key=crypto.randomUUID()){
+ const title=file.name.replace(/\.[^.]+$/,'').slice(0,120).replace(/[\uD800-\uDBFF]$/,'').trim()||'新作品';
+ if(!file.size)throw Error('文件为空，请重新选片。');
+ if(file.size>36*1024*1024)throw Error('文件超过 36 MiB。');
+ let response,body;
+ try{
+   response=await fetch('/api/admin/upload?title='+encodeURIComponent(title),{method:'POST',headers:{'X-Upload-Id':key},body:file});
+   body=await response.json();
+ }catch{throw Error('连接中断，请重试。')}
+ if(!response.ok)throw Object.assign(Error(body.error||'上传失败，请重试。'),{status:response.status});
  return body.entry;
 }
 async function choosePhotos({entries,selected=[],multiple=false,house={},includeSamples=false,title='选择照片'}){
