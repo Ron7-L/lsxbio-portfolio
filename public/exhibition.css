@@ -57,13 +57,14 @@ dialog{background:#0a0b09}.lightbar{border-bottom:1px solid var(--rule)}.lightba
 @media(max-width:390px){.opening-foot p{letter-spacing:1px}.ink-panel{height:171px}.panel-writing p{font-size:8px}.colophon{padding-left:4px}.lightbar{padding:0 8px;gap:6px}.lightbar span{font-size:13px}.lightbar button{padding:5px 7px}}
 @media(prefers-reduced-motion:reduce){.opening-frames{translate:none!important}.ink-panel:is(:hover,:focus-visible) .plate-image,.study:is(:hover,:focus-visible) img{transform:none}}
 
+.hero-series[hidden]{display:none}
 .hero-series{display:inline-flex;align-items:center;gap:.45em;pointer-events:auto;color:#fff7e2;font:500 clamp(12px,.9vw,15px)/1.4 var(--song);padding:6px 2px 3px;margin-top:6px;border-bottom:1px solid currentColor}
 .workcard .photo-caption{margin:.4rem 0 0;color:var(--muted);font-size:14px;line-height:1.65}
 
 [data-type-off]{display:none!important}
 @media(min-width:721px){.type-desktop{font-size:var(--type-desktop)!important}}
 @media(max-width:720px){.type-mobile{font-size:var(--type-mobile)!important}}
-.title-slip:not(:has(>:not([data-type-off]):not(:empty))){background:none;padding:0}
+.title-slip:not(:has(>:not([hidden]):not([data-type-off]):not(:empty))){background:none;padding:0}
 .colophon:not(:has(>:not([data-type-off]):not(:empty))){display:none}
 .gallery-section{padding:clamp(24px,5vw,78px) 4.4%;overflow-wrap:anywhere}
 .gallery-title{font:400 clamp(26px,3.4vw,56px)/1.25 var(--song);color:var(--gold);margin:0 0 .3em}

@@ -38,6 +38,16 @@ test('private previews use only the selected draft and never change the public c
     assert.deepEqual(store.catalog(store.get('folio')).folio, folio);
     assert.deepEqual(store.catalog().folio, before.folio);
     assert.deepEqual(store.catalog(store.get('folio')).photos.map(p=>p.id), ['mountain']);
+
+    // A retained reference to a photo taken offline must not publish it again.
+    const liveFolio={...folio,heroImage:'mountain'};
+    const draftFolio={...liveFolio,secondHeroImage:'river'};
+    store.db.prepare('UPDATE entries SET live=?,draft=? WHERE id=?')
+      .run(JSON.stringify(liveFolio),JSON.stringify(draftFolio),'folio');
+    store.db.prepare('UPDATE entries SET live=NULL WHERE id=?').run('mountain');
+    const upcoming=store.catalog(store.get('folio'));
+    assert.deepEqual(upcoming.photos.map(p=>p.id),['river']);
+    assert.equal(store.catalog().photos.length,0);
   } finally {
     store?.db.close();
     await rm(root,{recursive:true,force:true});

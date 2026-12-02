@@ -1,6 +1,6 @@
 import {mountExhibition} from './exhibition.js';
 import {esc as e,media} from './shared.js';
-import {applyType,roleMap} from './composition.js';
+import {applyType,roleMap,newPhotoRefs} from './composition.js';
 export {studioPreview};
 
 function studioPreview(host,entries,onText){
@@ -37,18 +37,21 @@ function studioPreview(host,entries,onText){
  function render(folio,active){
    sectionId=active;
    const photoRows=entries.filter(r=>r.kind==='photo');
-   const photos=photoRows.map(r=>({id:r.id,...(r.live||r.draft)}));
+   const publishedFolio=entries.find(r=>r.id==='folio')?.live;
+   // A hidden module remains editable in the inspector.
+   const inspectedFolio={...folio,hiddenModules:[]};
+   const adding=new Set(newPhotoRefs(inspectedFolio,publishedFolio));
+   const photos=photoRows.filter(r=>r.live||adding.has(r.id)).map(r=>({id:r.id,...(r.live||r.draft)}));
    const order=entries.find(r=>r.kind==='layout')?.live.collections||[];
-   const collections=order.map(id=>entries.find(r=>r.id===id)).filter(r=>r?.live).map(r=>({id:r.id,...r.live}));
+   const visible=new Set(photos.map(p=>p.id));
+   const collections=order.map(id=>entries.find(r=>r.id===id)).filter(r=>r?.live).map(r=>({...r.live,id:r.id,photos:r.live.photos.filter(id=>visible.has(id))})).filter(c=>c.photos.length);
    if(active==='inner'){
      const c=collections.find(c=>c.photos.includes(folio.heroImage))||collections[0];
      const p=photos.find(p=>p.id===folio.heroImage)||photos[0];
      art.innerHTML=`<section class="inner"><div class="sectiontitle"><h1>${e(c?.title||'作品集')}</h1><span>Collection</span></div><p class="lead">${e(c?.intro||'')}</p>${p?`<article class="workcard"><img style="width:100%;max-height:280px;object-fit:cover" alt="" src="${media(p.id,'cover')}"><h3>${e(p.title)}</h3><p class="photo-caption">${e(p.notes)}</p></article><div class="detail-heading"><div><span class="place">${e(p.location||'拍摄地点')}</span><time class="taken">${e(p.taken||'拍摄年月')}</time></div></div>`:''}</section>`;
      applyType(art,'inner',folio.textStyles.inner);
    }else{
-     // The inspector can still preview a module that is hidden on the public page.
-     const f={...folio,hiddenModules:[]};
-     mountExhibition(art,{folio:f,photos,collections},id=>'#/photo/'+id);
+     mountExhibition(art,{folio:inspectedFolio,photos,collections},id=>'#/photo/'+id);
      art.querySelectorAll('[data-module]').forEach(section=>{if(section.dataset.module!==sectionId)section.remove()});
      if(!art.querySelector('[data-module]'))art.innerHTML='<p style="padding:32px;color:#ddd">此模块中的卡片均已隐藏</p>';
    }

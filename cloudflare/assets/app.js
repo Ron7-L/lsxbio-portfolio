@@ -20,6 +20,7 @@ function photoCard(p, collectionId=''){
 function works(){
  const c=data.collections.find(x=>x.id===filter);
  view.innerHTML='<section class="inner">'+pageHead('全部作品','Photographs')+'<div class="filters">'+[{id:'all',title:'全部'},...data.collections].map(x=>'<button data-filter="'+e(x.id)+'" aria-pressed="'+(filter===x.id)+'">'+e(x.title)+'</button>').join('')+'</div><div class="workgrid">'+(c?c.photos.map(photo):data.photos).map(p=>photoCard(p,c?.id)).join('')+'</div></section>';
+ applyType(view,'inner',data.folio?.textStyles?.inner);
  view.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;works()});
 }
 function series(id){
@@ -63,7 +64,7 @@ async function route(){
  document.title=(name==='photo'?photo(id)?.title:name==='series'?data.collections.find(c=>c.id===id)?.title:name==='about'?'关于':'自然风光摄影')+' · '+data.site.name;
  if(name==='photo')await detail(id,g,params.get('series'));else if(name==='works')works();else if(name==='series')series(id);else if(name==='about')about();else if(!name)mountExhibition(view,data,workUrl);else missing();
  if(g===generation){
-   if(name)applyType(view,'inner',data.folio?.textStyles?.inner);
+   if(name&&name!=='works')applyType(view,'inner',data.folio?.textStyles?.inner);
    if(previewId){const banner=document.createElement('aside');banner.className='preview-label';banner.textContent='站主预览 · 已保存的草稿';view.prepend(banner)}
    window.scrollTo(0,0);
  }

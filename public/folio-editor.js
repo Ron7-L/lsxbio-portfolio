@@ -1,5 +1,5 @@
 import {esc as e,media} from './shared.js';
-import {fonts,roleMap,orderedModules} from './composition.js';
+import {fonts,roleMap,orderedModules,photoRefs} from './composition.js';
 import {choosePhotos} from './media-picker.js';
 import {showChoices,bindCardDrag,moveCard,animateReorder} from './dashboard-controls.js';
 import {studioPreview} from './studio-preview.js';
@@ -61,7 +61,10 @@ function mountFolioEditor(form,value,entries){
    return `<label>${label}${area?`<textarea data-field="${key}" maxlength="${max}">${e(val)}</textarea>`:`<input data-field="${key}" maxlength="${max}" value="${e(val)}">`}</label>`;
  }
  function photoSlot(key,id,label){
-   return `<button type="button" class="slot" data-drop="slot" data-key="${key}" data-pick="${key}" aria-label="选择${e(label)}">${thumbnail(id)}<span><small>${e(label)}</small><strong>${e(row(id)?.draft.title||house[id]||'选择照片')}</strong></span><i aria-hidden="true">›</i></button>`;
+   const photo=row(id),live=row('folio')?.live;
+   const unavailable=photo && !photo.live && live && photoRefs(live).includes(id);
+   const notice=unavailable?'<small>已下架，如需展示请先发布作品</small>':'';
+   return `<button type="button" class="slot" data-drop="slot" data-key="${key}" data-pick="${key}" aria-label="选择${e(label)}">${thumbnail(id)}<span><small>${e(label)}</small><strong>${e(photo?.draft.title||house[id]||'选择照片')}</strong>${notice}</span><i aria-hidden="true">›</i></button>`;
  }
  function options(items,chosen){return items.map(([k,v])=>`<option value="${e(k)}" ${k===chosen?'selected':''}>${e(v)}</option>`).join('')}
  function toggle(key,label,on){return `<label class="switch-line"><span>${label}</span><input type="checkbox" role="switch" data-switch="${key}" ${on?'checked':''}></label>`}

@@ -6,7 +6,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {openStore} from './lib/store.mjs';
 import {createFiles,MAX_BYTES,MAX_PIXELS} from './lib/media.mjs';
 import {houseImages,cleanFolio} from './lib/folio.mjs';
-import {photoRefs} from './public/composition.js';
+import {newPhotoRefs} from './public/composition.js';
 
 const root=fileURLToPath(new URL('.',import.meta.url));
 const port=Number(process.env.PORT||8787);
@@ -91,9 +91,16 @@ const route=async(req,res)=>{
     if(!entry || !['photo','collection','folio'].includes(entry.kind)) fail(404,'预览内容不存在。');
     return send(200,store.catalog(entry));
   }
+  if(m==='GET'&&p==='/api/admin/messages'){
+    const status=url.searchParams.get('status')||'all';
+    if(!['all','pending','reported','approved','rejected'].includes(status))fail(400,'审核状态无效。');
+    const requestedPage=Number(url.searchParams.get('page')||1);
+    if(!Number.isSafeInteger(requestedPage)||requestedPage<1)fail(400,'页码无效。');
+    return send(200,store.messagePage(status,requestedPage));
+  }
   if(m==='GET'&&p==='/api/admin'){
     const entries=store.rows().filter(r=>r.kind!=='ads');
-    return send(200,{entries,discussion:pref('discussion',true),closed:entries.filter(r=>r.kind==='photo'&&!pref('discussion:'+r.id,true)).map(r=>r.id),messages:db.prepare('SELECT * FROM messages ORDER BY created DESC LIMIT 500').all()});
+    return send(200,{entries,discussion:pref('discussion',true),closed:entries.filter(r=>r.kind==='photo'&&!pref('discussion:'+r.id,true)).map(r=>r.id),messages:url.searchParams.get('messages')==='none'?[]:db.prepare('SELECT * FROM messages ORDER BY created DESC LIMIT 500').all()});
   }
   if(m==='POST'&&p==='/api/admin/upload'){
     const name=str(url.searchParams.get('title')||'未命名作品',120,true);
@@ -110,21 +117,21 @@ const route=async(req,res)=>{
     const draft=clean(r.kind,v.value,r.draft);
     if(r.kind==='collection'&&v.action==='publish'&&(!draft.photos.length||draft.photos.some(id=>!get(id).live)))fail(400,'请先发布所选作品，再发布系列。');
     const live=v.action==='draft'?r.live:v.action==='publish'?draft:null;
+    const updatedIds=[r.id];
     db.exec('BEGIN IMMEDIATE');
     try{
       if(r.kind==='folio'&&v.action==='publish'){
-        const previous=new Set(r.live?photoRefs(r.live):[]);
-        const pending=photoRefs(draft).filter(id=>!previous.has(id)).map(get).filter(p=>p?.kind==='photo'&&!p.live);
+        const pending=newPhotoRefs(draft,r.live).map(get).filter(p=>p?.kind==='photo'&&!p.live);
         const confirmations=v.publishPhotos??[];
         if(!Array.isArray(confirmations)||pending.length!==confirmations.length||pending.some(p=>!confirmations.some(c=>c?.id===p.id&&c.rev===p.rev)))fail(409,'待发布照片有变化，请核对选片后重新发布。');
         const publish=db.prepare('UPDATE entries SET live=draft,rev=rev+1 WHERE id=? AND live IS NULL');
-        for(const photo of pending)publish.run(photo.id);
+        for(const photo of pending){publish.run(photo.id);updatedIds.push(photo.id)}
       }
       db.prepare('UPDATE entries SET draft=?,live=?,rev=rev+1 WHERE id=?').run(JSON.stringify(draft),live?JSON.stringify(live):null,r.id);
-      if(r.kind==='collection'&&v.action==='publish'&&!r.live){const layout=get('layout');const append=o=>({collections:[...new Set([...o.collections,r.id])]});db.prepare('UPDATE entries SET draft=?,live=?,rev=rev+1 WHERE id=?').run(JSON.stringify(append(layout.draft)),JSON.stringify(append(layout.live)),layout.id)}
+      if(r.kind==='collection'&&v.action==='publish'&&!r.live){const layout=get('layout');updatedIds.push(layout.id);const append=o=>({collections:[...new Set([...o.collections,r.id])]});db.prepare('UPDATE entries SET draft=?,live=?,rev=rev+1 WHERE id=?').run(JSON.stringify(append(layout.draft)),JSON.stringify(append(layout.live)),layout.id)}
       db.exec('COMMIT');
     }catch(e){db.exec('ROLLBACK');throw e}
-    return send(200,{ok:true});
+    return send(200,{ok:true,entries:updatedIds.map(get)});
   }
   fail(404,'接口不存在。');
  }catch(e){if(!e.status)console.error(e);if(!res.headersSent)send(e.status||500,{error:e.status?e.message:'服务暂时不可用。'})}

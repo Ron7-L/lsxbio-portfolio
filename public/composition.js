@@ -1,4 +1,4 @@
-export {roleMap,fonts,orderedModules,photoRefs,applyType};
+export {roleMap,fonts,orderedModules,photoRefs,newPhotoRefs,applyType};
 const panelFields={mark:['分节题字','.chapter-head h2 b'],title:['分节标题','.chapter-head h2 span'],label:['栏目小字','.chapter-label'],english:['英文小字','.colophon small']};
 const roleMap={
  hero:{eyebrow:['眉题','.above-title'],title:['主标题','h1'],subtitle:['副标题','.below-title'],inscription:['底部题记','.opening-foot p'],series:['系列入口','.hero-series'],enter:['观影入口','.enter']},
@@ -19,6 +19,10 @@ function photoRefs(f){
    ...['plates','details'].flatMap(k=>hidden.has(k)?[]:f[k].filter(c=>c.visible).map(c=>c.image)),
    ...(f.modules||[]).filter(m=>!hidden.has(m.id)).flatMap(m=>m.photos)
  ].filter(Boolean))];
+}
+function newPhotoRefs(draft,live){
+ const previous=new Set(live?photoRefs(live):[]);
+ return photoRefs(draft).filter(id=>!previous.has(id));
 }
 function applyType(host,group,styles={}){
  for(const [role,[,selector]] of Object.entries(roleMap[group]||roleMap.gallery)){

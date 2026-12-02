@@ -56,12 +56,11 @@ export function mountExhibition(view,data,workUrl) {
   const uploads=new Map(photos.filter(p=>p.demo===false).map(p=>[p.id,p]));
   const slides=[...orderedIds].map(id=>uploads.get(id)).filter(Boolean);
   const first=slides[0];
-  const heroSeries=first && collections.find(c=>c.photos.includes(first.id));
   view.innerHTML=`<div class="exhibition">
     <section class="opening" data-module="hero" aria-label="开篇影像" ${slides.length>1?'aria-roledescription="轮播"':''} style="--focus:${Number(f.focus)}%">
       <div class="opening-frames">${first?`<img class="opening-img hero-img" fetchpriority="high" alt="${e(first.alt)}" src="${media(first.id,'cover')}">`:''}</div>
       <div class="opening-copy"><div class="title-slip"><p class="above-title">${e(f.eyebrow)}</p><h1>${e(f.title)}</h1><p class="below-title">${e(f.subtitle)}</p>
-        ${heroSeries ? `<a class="hero-series" href="${seriesLink(heroSeries)}">浏览全组 · ${heroSeries.photos.length} 幅 ${icon('arrow',13)}</a>` : ''}</div></div>
+        <a class="hero-series" hidden><span></span> ${icon('arrow',13)}</a></div></div>
       <div class="opening-foot">${first?`<a class="enter" href="${workLink(first)}">观影 ${icon('arrow',15)}</a>`:''}<p>${e(f.inscription)}</p>
       ${slides.length>1?`<div class="folio-pager"><button data-slide="-1" aria-label="上一张精选作品">${icon('left',15)}</button><span aria-live="polite">01 / ${num(slides.length)}</span><button data-slide="1" aria-label="下一张精选作品">${icon('right',15)}</button></div>`:''}</div>
     </section>
@@ -74,6 +73,19 @@ export function mountExhibition(view,data,workUrl) {
   }
   const opening=view.querySelector('.opening');
   const frames=opening.querySelector('.opening-frames');
+  const seriesEntry=opening.querySelector('.hero-series');
+  function showSeries(photo) {
+    const group=photo && collections.find(c=>c.photos.includes(photo.id));
+    seriesEntry.hidden=!group;
+    if(group){
+      seriesEntry.href=seriesLink(group);
+      seriesEntry.querySelector('span').textContent='浏览全组 · '+group.photos.length+' 幅';
+    }else{
+      seriesEntry.removeAttribute('href');
+      seriesEntry.querySelector('span').textContent='';
+    }
+  }
+  showSeries(first);
   let index=0, revision=0;
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
   async function turn(step) {
@@ -86,6 +98,7 @@ export function mountExhibition(view,data,workUrl) {
     const prev=frames.lastElementChild;
     frames.replaceChildren(prev,img);
     opening.querySelector('.enter').href=workLink(next);
+    showSeries(next);
     opening.querySelector('.folio-pager span').textContent=num(index+1)+' / '+num(slides.length);
     if(!motion.matches){
       const a=img.animate([{opacity:0,transform:'scale(1.025)'},{opacity:1,transform:'scale(1)'}],{duration:600,easing:'ease-out'});

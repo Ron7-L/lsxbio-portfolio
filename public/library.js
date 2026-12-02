@@ -53,6 +53,8 @@ export function mountPhotoLibrary(host, photos, collections, activeId, onSelect)
     const pages = Math.ceil(matches.length / pageSize);
     filters.page = Math.max(0,Math.min(filters.page,pages-1));
     const slice = matches.slice(filters.page*pageSize,(filters.page+1)*pageSize);
+    const editor=host.querySelector('#edit');
+    if(editor)editor.hidden=!matches.some(entry=>entry.id===activeId);
     host.querySelector('#library-count').textContent = matches.length+' 幅作品';
     grid.innerHTML = slice.map(entry => {
       const p=entry.draft;
