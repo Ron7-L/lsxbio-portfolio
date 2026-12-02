@@ -1,7 +1,7 @@
 import {esc as e,media} from './shared.js';
 import {fonts,roleMap,orderedModules} from './composition.js';
 import {choosePhotos} from './media-picker.js';
-import {showChoices,bindCardDrag,moveCard} from './dashboard-controls.js';
+import {showChoices,bindCardDrag,moveCard,animateReorder} from './dashboard-controls.js';
 import {studioPreview} from './studio-preview.js';
 export {mountFolioEditor};
 
@@ -175,16 +175,28 @@ function mountFolioEditor(form,value,entries){
      if(!confirm('从首页草稿移除「'+m.title+'」？照片会保留在作品库。'))return;
      f.modules=f.modules.filter(x=>x.id!==active);f.moduleOrder=f.moduleOrder.filter(id=>id!==active);f.hiddenModules=f.hiddenModules.filter(id=>id!==active);delete f.textStyles[active];select('hero');change();return;
    }
-   if(op==='up'||op==='down'){const i=f.moduleOrder.indexOf(b.closest('[data-row]').dataset.row);moveCard(f.moduleOrder,i,i+(op==='up'?-1:1));refresh();return}
+   if(op==='up'||op==='down'){const i=f.moduleOrder.indexOf(b.closest('[data-row]').dataset.row);sort('module',i,i+(op==='up'?-1:1),b);return}
    if(op==='hero-up'||op==='hero-down'){
-     const index=Number(b.closest('[data-drag=hero]').dataset.key);moveHero(index,index+(op==='hero-up'?-1:1));refresh();return;
+     const index=Number(b.closest('[data-drag=hero]').dataset.key);sort('hero',index,index+(op==='hero-up'?-1:1),b);return;
    }
-   if(op==='card-up'||op==='card-down'){const j=cardIndex+(op==='card-up'?-1:1);moveCard(f[active],cardIndex,j);cardIndex=j;refresh();return}
-   if(b.closest('[data-photo-row]')){const i=Number(b.closest('[data-photo-row]').dataset.photoRow);if(op==='unplace')m.photos.splice(i,1);else moveCard(m.photos,i,i+(op==='photo-up'?-1:1));refresh();return}
+   if(op==='card-up'||op==='card-down'){sort('card',cardIndex,cardIndex+(op==='card-up'?-1:1),b);return}
+   if(b.closest('[data-photo-row]')){
+     const i=Number(b.closest('[data-photo-row]').dataset.photoRow);
+     if(op==='unplace'){m.photos.splice(i,1);refresh()}else sort('gallery-photo',i,i+(op==='photo-up'?-1:1),b);
+     return;
+   }
    if(op==='reset-type'||op==='auto-color'){const styles=stylesForRole();if(op==='reset-type')delete styles[role];else if(styles[role])delete styles[role].color;refresh()}
  };
- function moveHero(from,to){
-   const ids=heroKeys.map(k=>f[k]);moveCard(ids,from,to);heroKeys.forEach((k,i)=>{f[k]=ids[i]});
+ function sort(kind,from,to,trigger){
+   animateReorder(el,kind,from,to,()=>{
+     if(kind==='hero'){
+       const ids=heroKeys.map(k=>f[k]);moveCard(ids,from,to);heroKeys.forEach((k,i)=>{f[k]=ids[i]});
+     }else if(kind==='module')moveCard(f.moduleOrder,from,to);
+     else if(kind==='gallery-photo')moveCard(module().photos,from,to);
+     else{moveCard(f[active],from,to);cardIndex=to}
+     refresh();
+   },trigger);
+   tell('已调整顺序，保存后可预览草稿。');
  }
  function canPlace(target){
    const kind=target.dataset.drop;
@@ -210,11 +222,8 @@ function mountFolioEditor(form,value,entries){
  },(a,b)=>{
    const {drag:kind,key}=a.dataset,to=b.dataset.key;
    if(kind==='asset'){place(key,b);return}
-   if(kind==='module')moveCard(f.moduleOrder,f.moduleOrder.indexOf(key),f.moduleOrder.indexOf(to));
-   if(kind==='hero')moveHero(Number(key),Number(to));
-   if(kind==='gallery-photo')moveCard(module().photos,Number(key),Number(to));
-   if(kind==='card'){moveCard(f[active],Number(key),Number(to));cardIndex=Number(to)}
-   refresh();tell('已调整顺序，保存后可预览草稿。');
+   if(kind==='module')sort(kind,f.moduleOrder.indexOf(key),f.moduleOrder.indexOf(to));
+   else sort(kind,Number(key),Number(to));
  });
  select(active);
  return {read:()=>structuredClone(f),dirty:()=>dirty,destroy:()=>{cancelAnimationFrame(drawTicket);preview.destroy()}};

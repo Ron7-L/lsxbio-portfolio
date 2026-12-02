@@ -1,4 +1,4 @@
-import {showChoices,bindCardDrag,moveCard} from './dashboard-controls.js';
+import {showChoices,bindCardDrag,moveCard,animateReorder,installCardLight} from './dashboard-controls.js';
 import {photoRefs} from './composition.js';
 import {uploadPhoto,choosePhotos} from './media-picker.js';
 import {mountFolioEditor} from './folio-editor.js';
@@ -131,9 +131,10 @@ function editor(){
    const isCollection=tab==='collections';editOrder=[...(isCollection?d.photos:d.collections)];
    let cover=d.cover;
    const board=$('#ordered');
-   function move(from,to){
-     formDirty=true;const id=editOrder[from];moveCard(editOrder,from,to);order();
-     board.querySelector('[data-key="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});
+   function move(from,to,trigger){
+     animateReorder(board,'order',from,to,()=>{
+       formDirty=true;moveCard(editOrder,from,to);order();
+     },trigger);
    }
    bindCardDrag(board,(a,b)=>a.dataset.drag===b.dataset.drop,(a,b)=>move(editOrder.indexOf(a.dataset.key),editOrder.indexOf(b.dataset.key)));
    function order(){
@@ -151,7 +152,7 @@ function editor(){
        if(b.id==='pick-series'){const result=await choosePhotos({entries:model.entries,selected:editOrder,multiple:true,includeSamples:true,title:'选择系列照片'});if(result){formDirty=true;editOrder=result;order()}return}
        const id=b.closest('[data-key]')?.dataset.key,i=editOrder.indexOf(id);
        if(i<0)return;
-       if(b.dataset.task==='up'||b.dataset.task==='down'){move(i,i+(b.dataset.task==='up'?-1:1));return}
+       if(b.dataset.task==='up'||b.dataset.task==='down'){move(i,i+(b.dataset.task==='up'?-1:1),b);return}
        formDirty=true;
        if(b.dataset.task==='remove')editOrder.splice(i,1);
        if(b.dataset.task==='cover')cover=id;
@@ -181,4 +182,5 @@ function discussion(){
  document.querySelectorAll('[data-disc]').forEach(b=>b.onchange=()=>apply('discussion',{id:b.dataset.disc,enabled:b.checked}));document.querySelectorAll('[data-msg]').forEach(b=>b.onclick=()=>apply('moderate',{id:b.dataset.msg,status:b.dataset.state}));
 }
 if(Object.hasOwn(tabs,location.hash.slice(1)))tab=location.hash.slice(1);
+installCardLight();
 reload();
