@@ -10,16 +10,18 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createEmailChallenges,remoteHost} from '../lib/remote-login.mjs';
 
-test('email challenges enforce allowlist, cooldown, expiry and attempt limit',async()=>{
+test('only approved emails receive codes and can verify within the expiry and attempt limits',async()=>{
   const email='editor@example.org';
   let clock=10000,sentCode,sends=0;
   const login=createEmailChallenges([email],{now:()=>clock,send:async(to,code)=>{
     assert.equal(to,email);sentCode=code;sends++;
   }});
-  await assert.rejects(login.request('other@example.org'),{status:401});
-  const [first,duplicate]=await Promise.allSettled([login.request(email.toUpperCase()),login.request(email)]);
-  assert.equal(first.status,'fulfilled');assert.equal(duplicate.reason.status,429);assert.equal(sends,1);
-  const id=first.value.challenge;
+  const other='other@example.org';
+  const decoy=await login.request(other);
+  assert.equal(sends,0);
+  const {challenge:id}=await login.request(email.toUpperCase());
+  assert.equal(sends,1);
+  assert.throws(()=>login.verify(other,decoy.challenge,sentCode),{status:401});
   const incorrect=sentCode==='000000'?'111111':'000000';
   for(let i=0;i<5;i++)assert.throws(()=>login.verify(email,id,incorrect),{status:401});
   assert.throws(()=>login.verify(email,id,sentCode),{status:401});
@@ -39,7 +41,7 @@ async function temporaryPort(){
   await new Promise(resolve=>server.close(resolve));return port;
 }
 
-test('remote HTTP login requires both factors and sessions stay on their own listener',async t=>{
+test('remote login needs only an approved email and its code, while local login requires a password',async t=>{
   const root=fileURLToPath(new URL('../',import.meta.url));
   const dir=await mkdtemp(path.join(os.tmpdir(),'lsxbio-remote-login-'));
   const [local,remote]=await Promise.all([temporaryPort(),temporaryPort()]);
@@ -76,16 +78,24 @@ globalThis.fetch=async (url,options)=>{
   assert.equal((await call(remote,'/admin',{headers:{'X-Forwarded-Proto':'http'}})).status,308);
   const password=(await readFile(path.join(dir,'admin-password.txt'),'utf8')).trim();
   const post=(port,url,body,headers)=>call(port,url,{method:'POST',body,headers});
-  assert.equal((await post(remote,'/api/login',{email,password},{Origin:'https://lsxbio.com'})).status,403);
-  assert.equal((await post(remote,'/api/login',{email,password:'wrong'})).status,401);
-  assert.equal((await post(remote,'/api/login',{email:'other@example.org',password})).status,401);
+  assert.equal((await post(remote,'/api/login',{email},{Origin:'https://lsxbio.com'})).status,403);
+  assert.equal((await post(remote,'/api/login',{password})).status,400);
+  const unknown=await post(remote,'/api/login',{email:'other@example.org'});
+  assert.equal(unknown.status,200);assert.equal(unknown.headers['set-cookie'],undefined);
+  await assert.rejects(readFile(mailFile),{code:'ENOENT'});
+  assert.equal((await post(remote,'/api/login',{email:'other@example.org'})).status,429);
+  assert.equal((await post(local,'/api/login',{email})).status,401);
   const localLogin=await post(local,'/api/login',{password});
   const localCookie=localLogin.headers['set-cookie'][0].split(';')[0];
   assert.equal((await call(remote,'/api/admin',{headers:{Cookie:localCookie.replace('lsx_session','__Host-lsx_remote')}})).status,401);
-  const first=await post(remote,'/api/login',{email,password});
+  const requests=await Promise.all([post(remote,'/api/login',{email}),post(remote,'/api/login',{email:email.toUpperCase()})]);
+  assert.deepEqual(requests.map(r=>r.status).sort(),[200,429]);
+  const first=requests.find(r=>r.status===200);
   assert.equal(first.status,200);assert.equal(first.headers['set-cookie'],undefined);
   const {challenge}=JSON.parse(first.text),mail=JSON.parse(await readFile(mailFile,'utf8'));
   assert.deepEqual(mail.to,[email]);const code=mail.text.match(/\d{6}/)[0];
+  const unapproved=await post(remote,'/api/login/verify',{email:'other@example.org',challenge:JSON.parse(unknown.text).challenge,code});
+  assert.equal(unapproved.status,401);assert.equal(unapproved.headers['set-cookie'],undefined);
   const second=await post(remote,'/api/login/verify',{email,challenge,code});
   assert.equal(second.status,200);
   const raw=second.headers['set-cookie'][0];assert.match(raw,/^__Host-lsx_remote=/);assert.match(raw,/; Secure/);assert.match(raw,/; HttpOnly/);

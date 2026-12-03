@@ -28,9 +28,9 @@ const remoteEmails=(process.env.REMOTE_ADMIN_EMAILS||'').split(',').map(s=>s.tri
 const remoteLogin=createEmailChallenges(remoteEmails);
 setInterval(()=>{const t=Date.now();for(const [k,v] of sessions)if(v.expires<=t)sessions.delete(k);for(const [k,v] of limits)if(v.end<t)limits.delete(k)},300000).unref();
 const fail=(code,msg)=>{throw Object.assign(new Error(msg),{status:code})};
-function throttle(key,count,windowMs){
+function throttle(key,count,windowMs,message='操作较频繁，请稍后再试。'){
   const t=Date.now();let r=limits.get(key);if(!r||r.end<t){r={count:0,end:t+windowMs};limits.set(key,r)}
-  if(++r.count>count)fail(429,'操作较频繁，请稍后再试。');
+  if(++r.count>count)fail(429,message);
 }
 async function body(req,max){
   const parts=[];let size=0;for await(const c of req){size+=c.length;if(size>max)fail(413,'文件或表单超出大小限制。');parts.push(c)}return Buffer.concat(parts)
@@ -114,10 +114,15 @@ const route=async(req,res,remote=false)=>{
   const loginLimitKey=remote&&typeof clientIp==='string'&&isIP(clientIp)?'remote:'+clientIp:remote?'remote':'local';
   if(p==='/api/login'&&m==='POST'){
     throttle('login:'+loginLimitKey,25,60000);
-    if(remote)throttle('remote-password',120,60000);
     const v=await json(req,2048);
-    if(typeof v?.password!=='string'||v.password.length>300||!timingSafeEqual(pass,scryptSync(v.password,salt,32)))fail(401,remote?'邮箱或管理口令不正确。':'口令不正确。');
-    if(remote)return send(200,await remoteLogin.request(v.email));
+    if(remote){
+      throttle('remote-code-request',120,60000);
+      const email=typeof v?.email==='string'?v.email.trim().toLowerCase():'';
+      if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))fail(400,'请输入有效的邮箱地址。');
+      throttle('code-to:'+email,1,60000,'请在上次发送 60 秒后再试。');
+      return send(200,await remoteLogin.request(email));
+    }
+    if(typeof v?.password!=='string'||v.password.length>300||!timingSafeEqual(pass,scryptSync(v.password,salt,32)))fail(401,'口令不正确。');
     return signIn(null);
   }
   if(remote&&p==='/api/login/verify'&&m==='POST'){
@@ -135,7 +140,7 @@ const route=async(req,res,remote=false)=>{
   if(read&&file&&(!remote||auth||file==='admin.html'||file==='favicon.svg'||/\.(?:js|css)$/.test(file))){
     return send(200,await readFile(path.join(root,'public',file)),types[file.split('.').pop()]);
   }
-  if(remote&&!auth)fail(401,'请使用管理口令和邮箱验证码登录。');
+  if(remote&&!auth)fail(401,'请使用邮箱验证码登录。');
   if(m==='GET'&&p==='/api/catalog')return send(200,store.catalog());
   const media=p.match(/^\/media\/([\w-]+)\/(thumb|cover|full)$/);
   if(media&&(m==='GET'||m==='HEAD')){
