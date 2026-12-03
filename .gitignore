@@ -1,4 +1,6 @@
 node_modules/
+.runtime/
+.runtime-build.*/
 .local/
 *.log
 .wrangler/

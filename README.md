@@ -15,7 +15,10 @@
 
 ## 异地登录工作室
 
-目标主机使用 Linux 容器时，按[后台容器迁移步骤](docs/linux-container-migration.md)构建镜像、复制现有图库并切换隧道。
+按目标主机选择一份迁移说明。两份都包含现有图库迁移、后台常驻和手机验收。
+
+- [Linux 服务器直接部署](docs/linux-server-migration.md)，使用 systemd 托管后台与隧道。
+- [Windows 的单 WSL 2 实例部署](docs/linux-container-migration.md)，在一个 Ubuntu 中运行后台与隧道，使用 Windows 登录任务常驻。
 
 摄影师从 https://admin.lsxbio.com 打开登录页，输入已授权的邮箱，点「发送验证码」，再输入邮件中的六位验证码。每个验证码十分钟有效，仅能使用一次。本机入口使用管理口令。两个入口使用独立的端口和会话。同一浏览器从登录起保持会话 72 小时。期间关闭标签页、浏览器或重启后台服务，重新打开后台都可以直接进入。
 

@@ -10,12 +10,26 @@ import {houseImages,cleanFolio} from './lib/folio.mjs';
 import {newPhotoRefs,mergeUploadOrder} from './public/composition.js';
 import {createEmailChallenges,remoteHost} from './lib/remote-login.mjs';
 import {isIP} from 'node:net';
+import {once} from 'node:events';
+import {startAdminTunnel} from './lib/admin-tunnel.mjs';
 
 const root=fileURLToPath(new URL('.',import.meta.url));
 try {process.loadEnvFile(path.join(root,'.env'))} catch(error) {if(error.code!=='ENOENT')throw error}
 const port=Number(process.env.PORT||8787);
 const origin='http://127.0.0.1:'+port;
 const storage=process.env.PORTFOLIO_DATA||path.join(root,'.local');
+const withTunnel=process.argv.includes('--with-tunnel');
+const remotePort=Number(process.env.REMOTE_ADMIN_PORT||0);
+const remoteEmails=(process.env.REMOTE_ADMIN_EMAILS||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
+if(withTunnel){
+  if(!Number.isInteger(remotePort)||remotePort<1||remotePort>65535||remotePort===port||!remoteEmails.length||!process.env.RESEND_API_KEY){
+    throw Error('请检查后台端口、授权邮箱与验证码配置。');
+  }
+  for(const file of ['portfolio.sqlite','admin-password.txt','tunnel/connector.json']){
+    const restored=await stat(path.join(storage,file)).catch(error=>{if(error.code!=='ENOENT')throw error});
+    if(!restored?.isFile()||!restored.size)throw Error('请先恢复现有后台数据：'+file);
+  }
+}
 const store=await openStore(root,storage);
 const publisher=createPublisher(store);
 const {db,get,add,pref,setPref}=store;
@@ -25,7 +39,6 @@ const salt=randomBytes(16);
 const localPassword=(await readFile(passFile,'utf8')).trim();
 const pass=scryptSync(localPassword,salt,32);
 const limits=new Map();
-const remoteEmails=(process.env.REMOTE_ADMIN_EMAILS||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
 const remoteLogin=createEmailChallenges(remoteEmails);
 const sessionSeconds=3*24*60*60;
 db.exec('CREATE TABLE IF NOT EXISTS admin_sessions (digest TEXT PRIMARY KEY,remote INTEGER NOT NULL,email TEXT,expires INTEGER NOT NULL)');
@@ -265,8 +278,26 @@ const route=async(req,res,remote=false)=>{
   fail(404,'接口不存在。');
  }catch(e){if(!e.status)console.error(e);if(!res.headersSent)send(e.status||500,{error:e.status?e.message:'服务暂时不可用。'})}
 };
-http.createServer(route).listen(port,'127.0.0.1',()=>console.log('Portfolio: '+origin+'\nAdmin: '+origin+'/admin\nPassword file: '+passFile));
-const remotePort=Number(process.env.REMOTE_ADMIN_PORT||0);
+const localServer=http.createServer(route).listen(port,'127.0.0.1',()=>console.log('Portfolio: '+origin+'\nAdmin: '+origin+'/admin\nPassword file: '+passFile));
 if(remotePort&&remoteEmails.length&&process.env.RESEND_API_KEY){
-  http.createServer((req,res)=>route(req,res,true)).listen(remotePort,'127.0.0.1',()=>console.log('Remote admin origin: 127.0.0.1:'+remotePort));
+  const remoteServer=http.createServer((req,res)=>route(req,res,true)).listen(remotePort,'127.0.0.1',()=>console.log('Remote admin origin: 127.0.0.1:'+remotePort));
+  if(withTunnel){
+    await Promise.all([once(localServer,'listening'),once(remoteServer,'listening')]);
+    const tunnel=await startAdminTunnel();
+    let stopping=false;
+    function stop(){
+      if(stopping)return;
+      stopping=true;
+      remoteServer.close();
+      localServer.close();
+      if(tunnel.pid&&tunnel.exitCode===null&&tunnel.signalCode===null)tunnel.kill();
+    }
+    process.once('SIGTERM',stop);
+    process.once('SIGINT',stop);
+    tunnel.once('error',error=>console.error('隧道启动失败：'+error.message));
+    tunnel.once('close',()=>{
+      if(!stopping){console.error('隧道已退出，停止后台以便服务管理器重新启动。');process.exitCode=1}
+      stop();
+    });
+  }
 }

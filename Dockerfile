@@ -12,4 +12,4 @@ RUN npm ci --omit=dev --include=optional && npm cache clean --force
 COPY . .
 USER node
 RUN cloudflared --version && node --input-type=module -e "import sharp from 'sharp'; import {DatabaseSync} from 'node:sqlite'; new DatabaseSync(':memory:').close(); await sharp({create:{width:8,height:8,channels:3,background:'white'}}).jpeg().toBuffer()"
-CMD ["node", "server.mjs"]
+CMD ["node", "server.mjs", "--with-tunnel"]

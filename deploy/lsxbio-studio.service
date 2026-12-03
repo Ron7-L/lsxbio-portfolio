@@ -1,0 +1,12 @@
+[Unit]
+Description=LSXBIO photography studio and domain tunnel
+
+[Service]
+WorkingDirectory=%h/lsxbio-portfolio
+ExecStart=/bin/sh %h/lsxbio-portfolio/scripts/start-studio.sh
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+
+[Install]
+WantedBy=default.target
