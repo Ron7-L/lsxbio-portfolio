@@ -125,6 +125,44 @@ test('photo upload, retry and draft placement through the HTTP service',async t=
     assert.deepEqual(await readFile(path.join(media,firstId,'original')),png);
     assert.equal((await fetch(origin+'/api/admin/upload',{method:'POST',headers:{Origin:origin},body:png})).status,401);
   });
+  await t.test('deletion cleans only the selected photo from storage, published and draft references',async()=>{
+    const {entry}=await (await upload(png)).json(),id=entry.id;
+    const route='/api/admin/entries/'+id;
+    const del=(target,rev,session=cookie)=>fetch(origin+'/api/admin/entries/'+target,{
+      method:'DELETE',headers:{Cookie:session,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({rev})
+    });
+    assert.equal((await del(id,entry.rev,'')).status,401);
+    assert.equal((await del('folio',1)).status,400);
+    assert.equal((await post(route,{action:'publish',rev:entry.rev,value:entry.draft})).status,200);
+    const current=await entries(),photo=current.find(r=>r.id===id),folio=current.find(r=>r.id==='folio');
+    const other=current.find(r=>r.kind==='photo'&&r.live&&r.id!==id);
+    const series=(await (await post('/api/admin/collections',{title:'删除测试',intro:'',photos:[id,other.id],cover:id})).json()).id;
+    const seriesRow=(await entries()).find(r=>r.id===series);
+    assert.equal((await post('/api/admin/entries/'+series,{rev:seriesRow.rev,value:seriesRow.draft,action:'publish'})).status,200);
+    const module={id:'m-delete-test',layout:'grid',intro:'',title:'测试模块',photos:[other.id,id]};
+    const value={...folio.draft,heroImage:id,modules:[module],moduleOrder:[module.id]};
+    value.plates[0]={...value.plates[0],image:id,target:id};
+    assert.equal((await post('/api/admin/entries/folio',{action:'publish',rev:folio.rev,value})).status,200);
+    const saved=(await entries()).find(r=>r.id==='folio');
+    assert.equal((await post('/api/admin/entries/folio',{action:'draft',rev:saved.rev,value:{...value,removedModules:['hero'],modules:[],moduleOrder:[]}})).status,200);
+    const thumb=origin+'/media/'+id+'/thumb',tag=(await fetch(thumb,{method:'HEAD'})).headers.get('etag');
+    assert.ok(tag);assert.equal((await fetch(thumb,{headers:{'If-None-Match':tag}})).status,304);
+    assert.equal((await del(id,entry.rev)).status,409);
+    assert.equal((await del(id,photo.rev)).status,200);
+    assert.equal((await del(id,photo.rev)).status,200);
+    assert.equal((await fetch(thumb,{headers:{'If-None-Match':tag}})).status,404);
+    assert.ok(!(await readdir(media)).includes(id));
+    assert.ok((await readdir(media)).includes(other.id));
+    const after=await entries(),changed=after.find(r=>r.id==='folio'),collection=after.find(r=>r.id===series);
+    assert.ok(!after.some(r=>r.id===id));
+    assert.ok(!JSON.stringify([changed,collection]).includes(id));
+    assert.deepEqual(collection.live.photos,[other.id]);assert.equal(collection.draft.cover,other.id);
+    assert.deepEqual(changed.live.modules[0].photos,[other.id]);assert.deepEqual(changed.draft.modules,[]);
+    assert.deepEqual(changed.draft.removedModules,['hero']);assert.equal(changed.live.plates[0].visible,false);
+    assert.equal((await post('/api/admin/entries/folio',{rev:changed.rev,action:'draft',value:{...changed.draft,removedModules:[]}})).status,200);
+    await stop();await start();
+    assert.equal((await upload(png,id)).status,409);
+  });
   await t.test('dense homepage saves and publishes with one confirmation per distinct draft photo',async()=>{
     const photos=[];
     for(let i=0;i<85;i++){

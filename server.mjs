@@ -2,7 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
-import {readFile,writeFile,rm} from 'node:fs/promises';
+import {readFile,writeFile,rm,stat} from 'node:fs/promises';
 import {openStore} from './lib/store.mjs';
 import {createPublisher} from './lib/publication.mjs';
 import {createFiles,MAX_BYTES,MAX_PIXELS} from './lib/media.mjs';
@@ -60,6 +60,7 @@ const writingPhotos=new Map();
 async function storePhoto(id,name,bytes){
   const pending=writingPhotos.get(id);
   if(pending)await pending;
+  if(store.deletedPhoto(id))fail(409,'这次上传的作品已删除，请重新选片。');
   const previous=get(id);
   if(previous){
     if(previous.kind!=='photo'||!(await readFile(path.join(store.media,id,'original'))).equals(bytes))
@@ -145,7 +146,11 @@ const route=async(req,res,remote=false)=>{
   const media=p.match(/^\/media\/([\w-]+)\/(thumb|cover|full)$/);
   if(media&&(m==='GET'||m==='HEAD')){
     const entry=get(media[1]);if(entry?.kind!=='photo'||(!entry.live&&!auth))fail(404,'作品未公开。');
-    return send(200,await readFile(path.join(store.media,entry.id,media[2]+'.jpg')),'image/jpeg');
+    const file=path.join(store.media,entry.id,media[2]+'.jpg'),info=await stat(file);
+    const etag='"'+entry.id+'-'+media[2]+'-'+info.size+'-'+info.mtimeMs+'"';
+    const headers={'Cache-Control':'private, no-cache',ETag:etag};
+    if(req.headers['if-none-match']===etag)return send(304,undefined,'image/jpeg',headers);
+    return send(200,m==='HEAD'?undefined:await readFile(file),'image/jpeg',{...headers,'Content-Length':info.size});
   }
   const message=p.match(/^\/api\/photos\/([\w-]+)\/comments$/);
   if(message){const photo=message[1];if(get(photo)?.kind!=='photo'||!get(photo).live)fail(404,'作品未公开。');
@@ -217,6 +222,12 @@ const route=async(req,res,remote=false)=>{
   if(m==='POST'&&p==='/api/admin/discussion'){const v=await json(req);if(v.id&&get(v.id)?.kind!=='photo')fail(400,'作品不存在。');setPref(v.id?'discussion:'+v.id:'discussion',v.enabled===true);return send(200,{ok:true})}
   if(m==='POST'&&p==='/api/admin/moderate'){const v=await json(req);if(!['approved','rejected'].includes(v.status))fail(400,'审核状态无效。');db.prepare('UPDATE messages SET status=? WHERE id=?').run(v.status,str(v.id,80));return send(200,{ok:true})}
   const edit=p.match(/^\/api\/admin\/entries\/([\w-]+)$/);
+  if(m==='DELETE'&&edit){
+    const {rev}=await json(req);
+    if(publisher.status().busy)fail(409,'主站正在发布，请在发布结束后删除照片。');
+    await store.deletePhoto(edit[1],rev);
+    return send(200,{ok:true});
+  }
   if(m==='POST'&&edit){const v=await json(req,edit[1]==='folio'?FOLIO_BODY_BYTES:undefined),r=get(edit[1]);if(!r || r.kind==='ads')fail(404,'内容不存在。');if(v.rev!==r.rev)fail(409,'内容已在其他窗口更新，请刷新后重试。');
     if(!['draft','publish','hide'].includes(v.action))fail(400,'操作无效。');if(v.action==='hide'&&!['collection','photo'].includes(r.kind))fail(400,'此模块不支持下架。');
     const draft=clean(r.kind,v.value,r.draft);

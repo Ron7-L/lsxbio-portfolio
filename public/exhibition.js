@@ -17,7 +17,7 @@ export function mountExhibition(view,data,workUrl,onlyModule) {
   const {folio:f,photos,collections}=data;
   const available=new Set(photos.map(p=>p.id));
   const seriesLink=c=>'#/series/'+encodeURIComponent(c.id);
-  const wants=id=>!onlyModule||onlyModule===id;
+  const wants=id=>(!onlyModule||onlyModule===id)&&!f.removedModules?.includes(id);
   const firstSeries=new Map(), coverSeries=new Map();
   for(const collection of collections){
     const cover=collection.photos.includes(collection.cover)?collection.cover:collection.photos[0];

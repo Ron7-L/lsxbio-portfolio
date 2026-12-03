@@ -13,7 +13,9 @@ function mountFolioEditor(form,value,entries){
  const f=structuredClone(value);
  f.modules??=[];f.textStyles??={};f.moduleOrder=orderedModules(f);f.hiddenModules??=[];
  const el=form.querySelector('.folio-config');
- let active=coreNames[lastActive]||f.moduleOrder.includes(lastActive)?lastActive:'hero';
+ f.removedModules??=[];
+ const availableModules=()=>['hero',...f.moduleOrder].filter(id=>!f.removedModules.includes(id));
+ let active=lastActive==='inner'||availableModules().includes(lastActive)?lastActive:availableModules()[0]||'inner';
  let tab=active==='inner'?'type':'content',cardIndex=0,role='title',scope='module',dirty=false,drawTicket=0,armedAsset='';
  const row=id=>entries.find(p=>p.id===id), module=()=>f.modules.find(m=>m.id===active);
  const name=id=>coreNames[id]||f.modules.find(m=>m.id===id)?.title||'新模块';
@@ -29,9 +31,15 @@ function mountFolioEditor(form,value,entries){
    role=selectedRole;inspector();el.querySelector('[data-role]')?.closest('.choice-field')?.querySelector('button[aria-pressed=true]')?.focus({preventScroll:true});
  });
  const body=el.querySelector('.inspector-body');
+ const deleteButton=document.createElement('button');
+ deleteButton.type='button';deleteButton.className='delete-control';deleteButton.dataset.op='delete';
+ deleteButton.textContent='删除模块';el.querySelector('.inspector-heading').append(deleteButton);
+ const restoreList=document.createElement('div');
+ restoreList.className='restore-modules';el.querySelector('.module-rows').after(restoreList);
  const tray=el.querySelector('.asset-body'),feedback=el.querySelector('.board-feedback');
  const tell=message=>{feedback.textContent=message};
  function drawAssets(){
+   if(tray.hidden)return;
    const q=tray.querySelector('input').value.trim().toLowerCase();
    const matches=entries.filter(p=>p.kind==='photo'&&!p.draft.demo&&p.draft.title.toLowerCase().includes(q));
    tray.querySelector('.asset-grid').innerHTML=matches.map(p=>'<button type="button" draggable="true" data-drag="asset" data-key="'+e(p.id)+'" aria-pressed="'+(armedAsset===p.id)+'">'+thumbnail(p.id)+'<span>'+e(p.draft.title)+'</span></button>').join('')||'<p class="note">没有匹配的照片</p>';
@@ -50,7 +58,8 @@ function mountFolioEditor(form,value,entries){
    el.querySelector('.module-usage').textContent='自建模块 '+f.modules.length+' / '+MAX_GALLERIES+(full?'，移除一个模块后可新建':'');
    el.querySelector('.preview-caption').textContent=name(active);
    el.querySelector('[data-module-id="inner"]').setAttribute('aria-pressed',active==='inner');
-   el.querySelector('.module-rows').innerHTML=['hero',...f.moduleOrder].map((id,pos)=>{
+   restoreList.innerHTML=f.removedModules.map(id=>button('restore','重新添加'+e(name(id)),'data-restore="'+e(id)+'"')).join('');
+   el.querySelector('.module-rows').innerHTML=availableModules().map((id,pos)=>{
      const m=f.modules.find(m=>m.id===id),i=f.moduleOrder.indexOf(id);
      const src=id==='hero'?f.heroImage:m?m.photos[0]:f[id].find(c=>c.visible)?.image;
      const meta=id==='hero'?'固定首屏':m?m.photos.length+' 张照片':f[id].filter(c=>c.visible).length+' 张卡片';
@@ -73,7 +82,7 @@ function mountFolioEditor(form,value,entries){
  function toggle(key,label,on){return `<label class="switch-line"><span>${label}</span><input type="checkbox" role="switch" data-switch="${key}" ${on?'checked':''}></label>`}
  function galleryFields(m){
    return `${field('title','模块标题',m.title,60)}${field('intro','模块说明',m.intro,300,true)}<label>图片布局<select data-layout>${options([['grid','照片网格'],['wide','通栏大图']],m.layout)}</select></label><div class="subhead"><h3>模块照片 <small>${m.photos.length} / ${MAX_GALLERY_PHOTOS}</small></h3>${button('photos','选片 / 上传')}</div>
-    <div class="placed-photos" data-drop="gallery" data-key="${e(m.id)}"><button class="asset-place" type="button" data-drop="gallery" data-key="${e(m.id)}">放入所选照片</button>${m.photos.map((id,i)=>`<div draggable="true" data-drag="gallery-photo" data-drop="gallery-photo" data-key="${i}" data-photo-row="${i}">${thumbnail(id)}<span>${e(row(id)?.draft.title||'作品')}</span>${button('photo-up','↑',`aria-label="照片上移" ${i===0?'disabled':''}`)}${button('photo-down','↓',`aria-label="照片下移" ${i===m.photos.length-1?'disabled':''}`)}${button('unplace','×','aria-label="移出照片"')}</div>`).join('')||'<p class="note">从作品库选片，也可以直接上传。</p>'}</div>${button('delete','移除模块','class="quiet danger"')}`;
+    <div class="placed-photos" data-drop="gallery" data-key="${e(m.id)}"><button class="asset-place" type="button" data-drop="gallery" data-key="${e(m.id)}">放入所选照片</button>${m.photos.map((id,i)=>`<div draggable="true" data-drag="gallery-photo" data-drop="gallery-photo" data-key="${i}" data-photo-row="${i}">${thumbnail(id)}<span>${e(row(id)?.draft.title||'作品')}</span>${button('photo-up','↑',`aria-label="照片上移" ${i===0?'disabled':''}`)}${button('photo-down','↓',`aria-label="照片下移" ${i===m.photos.length-1?'disabled':''}`)}${button('unplace','×','aria-label="移出照片"')}</div>`).join('')||'<p class="note">从作品库选片，也可以直接上传。</p>'}</div>`;
  }
  function cardFields(){
    const detail=active==='details',prefix=detail?'detail':'plate',cards=f[active],card=cards[cardIndex];
@@ -104,6 +113,7 @@ function mountFolioEditor(form,value,entries){
    <div class="color-line"><label>文字颜色<input type="color" data-type="color" value="${s.color||'#e4c794'}"></label>${button('auto-color',s.color?'恢复原色':'沿用原色')}</div>${button('reset-type','恢复这处文字的默认设置','class="quiet"')}`;
  }
  function inspector(){
+   deleteButton.hidden=active==='inner';
    el.querySelector('.inspector-name').textContent=name(active);
    el.querySelectorAll('[data-pane]').forEach(b=>{b.disabled=active==='inner'&&b.dataset.pane==='content';b.setAttribute('aria-pressed',b.dataset.pane===tab)});
    body.innerHTML=tab==='type'?typography():content();showChoices(body);
@@ -150,12 +160,12 @@ function mountFolioEditor(form,value,entries){
    if(b.dataset.drag==='asset'){
      arm(armedAsset===b.dataset.key?'':b.dataset.key);
      if(armedAsset&&stacked.matches){
-       tab='content';if(active==='inner')select('hero');else inspector();
+       if(active==='inner'){if(availableModules().length)select(availableModules()[0])}else{tab='content';inspector()}
        el.querySelector('.inspector').scrollIntoView({block:'start'});
      }
      return;
    }
-   if(armedAsset){const target=b.closest('[data-drop]');if(target&&canPlace(target)){place(armedAsset,target);return}}
+   if(armedAsset&&!b.dataset.op){const target=b.closest('[data-drop]');if(target&&canPlace(target)){place(armedAsset,target);return}}
    if(b.dataset.moduleId){
      select(b.dataset.moduleId);
      if(stacked.matches)el.querySelector('.inspector').scrollIntoView({block:'start'});
@@ -178,9 +188,18 @@ function mountFolioEditor(form,value,entries){
      f.modules.push(newModule);f.moduleOrder.push(newModule.id);select(newModule.id);change();
      const input=body.querySelector('[data-field=title]');input.focus();input.select();return;
    }
-   if(op==='delete'&&m){
-     if(!confirm('从首页草稿移除「'+m.title+'」？照片会保留在作品库。'))return;
-     f.modules=f.modules.filter(x=>x.id!==active);f.moduleOrder=f.moduleOrder.filter(id=>id!==active);f.hiddenModules=f.hiddenModules.filter(id=>id!==active);delete f.textStyles[active];select('hero');change();return;
+   if(op==='restore'){
+     const id=b.dataset.restore;
+     f.removedModules=f.removedModules.filter(key=>key!==id);f.moduleOrder=orderedModules(f);
+     select(id);change();return;
+   }
+   if(op==='delete'&&active!=='inner'){
+     const title=name(active);
+     if(!confirm('从首页草稿删除「'+title+'」？模块里的照片会保留在作品库。'))return;
+     if(m){f.modules=f.modules.filter(item=>item.id!==active);delete f.textStyles[active]}
+     else f.removedModules.push(active);
+     f.moduleOrder=f.moduleOrder.filter(id=>id!==active);f.hiddenModules=f.hiddenModules.filter(id=>id!==active);
+     select(availableModules()[0]||'inner');change();tell('已从草稿移除「'+title+'」，请保存修改。');return;
    }
    if(op==='up'||op==='down'){const i=f.moduleOrder.indexOf(b.closest('[data-row]').dataset.row);sort('module',i,i+(op==='up'?-1:1),b);return}
    if(op==='hero-up'||op==='hero-down'){

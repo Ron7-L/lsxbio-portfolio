@@ -10,12 +10,12 @@ const roleMap={
 const fonts={default:['沿用原样',''],song:['宋体','"Songti SC",SimSun,serif'],sans:['黑体','"Microsoft YaHei","PingFang SC",sans-serif'],brush:['毛笔','Inscription,MaShan,KaiTi,serif'],kai:['楷体','KaiTi,STKaiti,serif']};
 function orderedModules(folio){
  const ids=['plates','details',...(folio.modules||[]).map(m=>m.id)];
- return [...new Set([...(folio.moduleOrder||[]),...ids])].filter(id=>ids.includes(id));
+ return [...new Set([...(folio.moduleOrder||[]),...ids])].filter(id=>ids.includes(id)&&!folio.removedModules?.includes(id));
 }
 function photoRefs(f){
- const hidden=new Set(f.hiddenModules||[]);
+ const hidden=new Set([...(f.hiddenModules||[]),...(f.removedModules||[])]);
  return [...new Set([
-   f.heroImage,f.secondHeroImage,f.thirdHeroImage,
+   ...(hidden.has('hero')?[]:[f.heroImage,f.secondHeroImage,f.thirdHeroImage]),
    ...['plates','details'].flatMap(k=>hidden.has(k)?[]:f[k].filter(c=>c.visible).map(c=>c.image)),
    ...(f.modules||[]).filter(m=>!hidden.has(m.id)).flatMap(m=>m.photos)
  ].filter(Boolean))];

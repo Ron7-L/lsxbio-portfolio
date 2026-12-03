@@ -123,3 +123,13 @@
   .module-sort{position:static;margin-top:auto;border-top:1px solid var(--stroke)}
   .module-sort button{flex:1;min-width:0;min-height:44px}
 }
+
+.photo-editor-heading,.restore-modules{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.photo-editor-heading{justify-content:space-between;margin-bottom:10px}
+.photo-editor-heading h2{margin:0;min-width:0;overflow-wrap:anywhere}
+.inspector-heading{flex-wrap:wrap}
+.inspector-heading .edit-state{margin-inline-end:auto}
+button.delete-control{min-height:40px;padding:5px 12px;color:#f4bbb1;border:1px solid #ad756d77;background:#50332f55}
+button.delete-control:hover,button.delete-control:focus-visible{color:#ffe0db;border-color:#d79c90}
+.restore-modules:not(:empty){padding:0 14px 14px}
+@media(pointer:coarse){button.delete-control,.restore-modules button{min-height:44px}}

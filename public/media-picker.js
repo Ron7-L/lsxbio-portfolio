@@ -29,6 +29,9 @@ async function choosePhotos({entries,selected=[],multiple=false,limit=Infinity,h
    const list=entries.filter(p=>p.kind==='photo'&&(includeSamples||!p.draft.demo)).map(p=>({id:p.id,title:p.draft.title,src:media(p.id),state:p.draft.demo?'样片':p.live?'':'草稿'})).reverse();
    for(const [id,title] of Object.entries(house))list.push({id,title,src:'/folio/'+id+'.jpg',state:'设计底图'});
    grid.innerHTML=list.filter(p=>p.title.toLowerCase().includes(q)).map(p=>`<button type="button" data-id="${e(p.id)}" aria-pressed="${picked.has(p.id)}" ${picked.size>=limit&&!picked.has(p.id)?'disabled':''}><img loading="lazy" src="${p.src}" alt=""><span>${e(p.title)}</span>${p.state?'<small>'+p.state+'</small>':''}</button>`).join('')||'<p class="note">没有匹配的照片。</p>';
+   updateCount();
+ }
+ function updateCount(){
    dlg.querySelector('.picked-count').textContent='已选 '+picked.size+(Number.isFinite(limit)?' / '+limit:'')+' 张'+(picked.size>=limit?'，请先取消一张再换选':'');
    dlg.querySelector('[data-done]').disabled=busy;
  }
@@ -48,7 +51,17 @@ async function choosePhotos({entries,selected=[],multiple=false,limit=Infinity,h
    busyState(false);search.value='';draw();
    status.textContent=`已上传 ${count} 张`+(errors.length?'。'+errors.join('；'):'，已加入当前选择。');
  }
- grid.onclick=ev=>{const b=ev.target.closest('[data-id]');if(!b||busy)return;const id=b.dataset.id,had=picked.has(id);if(!multiple)picked.clear();if(had)picked.delete(id);else picked.add(id);draw();grid.querySelector(`[data-id="${CSS.escape(id)}"]`)?.focus()};
+ grid.onclick=ev=>{
+   const button=ev.target.closest('[data-id]');if(!button||button.disabled||busy)return;
+   const id=button.dataset.id,had=picked.has(id),wasFull=picked.size>=limit;
+   if(!multiple){grid.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');picked.clear()}
+   if(had)picked.delete(id);else picked.add(id);
+   button.setAttribute('aria-pressed',String(!had));
+   if(wasFull!==(picked.size>=limit)){
+     for(const card of grid.querySelectorAll('[data-id]'))card.disabled=picked.size>=limit&&!picked.has(card.dataset.id);
+   }
+   updateCount();
+ };
  search.oninput=draw;
  dlg.querySelector('[type=file]').onchange=ev=>{upload([...ev.target.files]);ev.target.value=''};
  dlg.ondragover=ev=>{if(ev.dataTransfer.types.includes('Files')){ev.preventDefault();dlg.classList.add('is-dropping')}};
