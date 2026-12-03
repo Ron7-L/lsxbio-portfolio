@@ -13,7 +13,7 @@ git --version
 docker info >/dev/null && docker compose version
 ```
 
-用有仓库权限的 GitHub 账号，从个人主目录下载代码。
+仓库已公开。目标主机可以直接通过 HTTPS 下载代码，无需登录 GitHub。
 
 ```sh
 cd ~
