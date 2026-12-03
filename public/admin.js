@@ -43,13 +43,12 @@ function login(){
  listen('#login','submit',async ev=>{ev.preventDefault();await api('/api/login','POST',{password:ev.target.elements.password.value});await reload()});
 }
 function studioToolbar(){
- const title=remoteAdmin?'摄影工作室':'本机摄影工作室';
  return `<header class="topbar">
-   <div class="crumb"><span class="studio-mark">${icon('mount',19)}</span><strong>${title}</strong><span class="crumb-page">${icon('right',12)}${e(tabs[tab])}</span></div>
+   <div class="crumb"><span class="studio-mark">${icon('mount',19)}</span><strong>LSX</strong><span class="crumb-page">${icon('right',12)}${e(tabs[tab])}</span></div>
    <div class="header-tools">
      <button type="button" id="header-upload" class="header-upload solid" aria-haspopup="dialog"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3m-4.5 4.5L12 3l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>上传照片</button>
      <button type="button" id="header-publish" aria-haspopup="dialog"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m21 3-6.4 18-4-7.6L3 9.4 21 3Zm0 0L10.6 13.4"/></svg>发布到主站</button>
-     <a class="visit-site" href="${previewHome}" target="_blank" rel="noopener">${remoteAdmin?'站点预览':'本机预览'} ${icon('out',14)}</a>
+     <a class="visit-site" href="${previewHome}" target="_blank" rel="noopener">站点预览 ${icon('out',14)}</a>
    </div>
  </header>`;
 }
