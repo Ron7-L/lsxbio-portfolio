@@ -1,3 +1,4 @@
+import {heroSelection} from './carousel.js';
 export {roleMap,fonts,orderedModules,photoRefs,applyType};
 const panelFields={mark:['分节题字','.chapter-head h2 b'],title:['分节标题','.chapter-head h2 span'],label:['栏目小字','.chapter-label'],english:['英文小字','.colophon small']};
 const roleMap={
@@ -15,7 +16,7 @@ function orderedModules(folio){
 function photoRefs(f){
  const hidden=new Set([...(f.hiddenModules||[]),...(f.removedModules||[])]);
  return [...new Set([
-   ...(hidden.has('hero')?[]:[f.heroImage,f.secondHeroImage,f.thirdHeroImage]),
+   ...(hidden.has('hero')?[]:heroSelection(f)),
    ...['plates','details'].flatMap(k=>hidden.has(k)?[]:f[k].filter(c=>c.visible).map(c=>c.image)),
    ...(f.modules||[]).filter(m=>!hidden.has(m.id)).flatMap(m=>m.photos)
  ].filter(Boolean))];

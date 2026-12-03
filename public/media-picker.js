@@ -13,7 +13,8 @@ async function uploadPhoto(file,key=crypto.randomUUID()){
  if(!response.ok)throw Object.assign(Error(body.error||'上传失败，请重试。'),{status:response.status});
  return body.entry;
 }
-async function choosePhotos({entries,selected=[],multiple=false,limit=Infinity,house={},includeSamples=false,title='选择照片'}){
+async function choosePhotos({entries,selected=[],exclude=[],multiple=false,limit=Infinity,house={},includeSamples=false,title='选择照片'}){
+ const excluded=new Set(exclude);
  const picked=new Set(selected.filter(Boolean));
  const dlg=document.createElement('dialog');
  dlg.className='picker-dialog';dlg.setAttribute('aria-label',title);
@@ -26,7 +27,7 @@ async function choosePhotos({entries,selected=[],multiple=false,limit=Infinity,h
  let busy=false,accepted=false;
  function draw(){
    const q=search.value.trim().toLowerCase();
-   const list=entries.filter(p=>p.kind==='photo'&&(includeSamples||!p.draft.demo)).map(p=>({id:p.id,title:p.draft.title,src:media(p.id),state:p.draft.demo?'样片':p.live?'':'草稿'})).reverse();
+   const list=entries.filter(p=>p.kind==='photo'&&!excluded.has(p.id)&&(includeSamples||!p.draft.demo)).map(p=>({id:p.id,title:p.draft.title,src:media(p.id),state:p.draft.demo?'样片':p.live?'':'草稿'})).reverse();
    for(const [id,title] of Object.entries(house))list.push({id,title,src:'/folio/'+id+'.jpg',state:'设计底图'});
    grid.innerHTML=list.filter(p=>p.title.toLowerCase().includes(q)).map(p=>`<button type="button" data-id="${e(p.id)}" aria-pressed="${picked.has(p.id)}" ${picked.size>=limit&&!picked.has(p.id)?'disabled':''}><img decoding="async" loading="lazy" src="${p.src}" alt=""><span>${e(p.title)}</span>${p.state?'<small>'+p.state+'</small>':''}</button>`).join('')||'<p class="note">没有匹配的照片。</p>';
    updateCount();

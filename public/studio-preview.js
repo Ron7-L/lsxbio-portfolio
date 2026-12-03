@@ -3,6 +3,19 @@ import {esc as e,media} from './shared.js';
 import {applyType,roleMap,newPhotoRefs} from './composition.js';
 export {studioPreview};
 
+export function studioCatalog(folio,entries,active='hero'){
+  const photoRows=entries.filter(r=>r.kind==='photo');
+  const publishedFolio=entries.find(r=>r.id==='folio')?.live;
+  // A hidden module remains editable in the inspector.
+  const inspectedFolio={...folio,hiddenModules:(folio.hiddenModules||[]).filter(id=>id!==active)};
+  const adding=new Set(newPhotoRefs(inspectedFolio,publishedFolio));
+  const photos=photoRows.filter(r=>r.live||adding.has(r.id)).map(r=>({id:r.id,...(r.live||r.draft)}));
+  const order=entries.find(r=>r.kind==='layout')?.live.collections||[];
+  const visible=new Set(photos.map(p=>p.id));
+  const collections=order.map(id=>entries.find(r=>r.id===id)).filter(r=>r?.live).map(r=>({...r.live,id:r.id,photos:r.live.photos.filter(id=>visible.has(id))})).filter(c=>c.photos.length);
+  return {folio:inspectedFolio,photos,collections};
+}
+
 function studioPreview(host,entries,onText){
  const iframe=host.querySelector('iframe'),frame=host.querySelector('.proof-window');
  const doc=iframe.contentDocument;
@@ -39,15 +52,7 @@ function studioPreview(host,entries,onText){
    scheduleResize();
  });
  function render(folio,active){
-   const photoRows=entries.filter(r=>r.kind==='photo');
-   const publishedFolio=entries.find(r=>r.id==='folio')?.live;
-   // A hidden module remains editable in the inspector.
-   const inspectedFolio={...folio,hiddenModules:[]};
-   const adding=new Set(newPhotoRefs(inspectedFolio,publishedFolio));
-   const photos=photoRows.filter(r=>r.live||adding.has(r.id)).map(r=>({id:r.id,...(r.live||r.draft)}));
-   const order=entries.find(r=>r.kind==='layout')?.live.collections||[];
-   const visible=new Set(photos.map(p=>p.id));
-   const collections=order.map(id=>entries.find(r=>r.id===id)).filter(r=>r?.live).map(r=>({...r.live,id:r.id,photos:r.live.photos.filter(id=>visible.has(id))})).filter(c=>c.photos.length);
+   const {folio:inspectedFolio,photos,collections}=studioCatalog(folio,entries,active);
    if(active==='inner'){
      const c=collections.find(c=>c.photos.includes(folio.heroImage))||collections[0];
      const p=photos.find(p=>p.id===folio.heroImage)||photos[0];

@@ -132,3 +132,10 @@ button.delete-control{min-height:40px;padding:5px 12px;color:#f4bbb1;border:1px 
 button.delete-control:hover,button.delete-control:focus-visible{color:#ffe0db;border-color:#d79c90}
 .restore-modules:not(:empty){padding:0 14px 14px}
 @media(pointer:coarse){button.delete-control,.restore-modules button{min-height:44px}}
+
+.hero-heading{flex-wrap:wrap}
+.hero-count{margin:0 0 8px;font-size:13px;font-weight:600}.hero-count small{display:inline-block;margin-left:.5em;color:var(--muted);font-weight:400}
+.hero-slot .slot-sort{display:flex;gap:2px;flex:none}.hero-slot .slot-sort button{width:28px;height:30px}
+.hero-covers{margin:10px 0;color:var(--muted);font-size:12px}.hero-covers summary{cursor:pointer;padding:5px 0}
+.hero-covers ul{list-style:none;margin:4px 0;padding:0;display:grid;gap:5px}.hero-covers li{display:flex;align-items:center;min-width:0;gap:8px}.hero-covers img{width:44px;height:32px;border-radius:4px;object-fit:cover}.hero-covers li span{min-width:0;overflow-wrap:anywhere}.hero-covers small{display:block}
+@media(pointer:coarse){.hero-slot .slot-sort button{width:36px;height:44px}}

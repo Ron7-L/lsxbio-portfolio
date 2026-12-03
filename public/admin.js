@@ -1,3 +1,4 @@
+import {heroSelection,setHeroSelection,replaceHeroPhoto} from './carousel.js';
 import {showChoices,bindCardDrag,moveCard,animateReorder,installCardLight} from './dashboard-controls.js';
 import {newPhotoRefs,mergeUploadOrder,MAX_GALLERY_PHOTOS} from './composition.js';
 import {openUpload} from './upload-dialog.js';
@@ -123,14 +124,15 @@ async function savePlacement(folio,slot,ids){
  }else if(type==='plates'||type==='details'){
    value[type][Number(key)].image=ids[0];
  }else if(type==='hero'){
-   value[key]=ids[0];
+   if(key==='append')setHeroSelection(value,[...heroSelection(value),...ids]);
+   else replaceHeroPhoto(value,Number(key),ids[0]);
  }else throw Error('请选择放置位置。');
  const result=await api('/api/admin/entries/folio','POST',{action:'draft',rev:folio.rev,value});
  result.entries.forEach(cacheEntry);
 }
 function placementFields(photo){
  const f=get('folio')?.draft;if(!f)return '';
- const hero=photo.draft.demo||f.removedModules?.includes('hero')?'':'<optgroup label="首页轮播">'+[['heroImage','首图'],['secondHeroImage','第二张'],['thirdHeroImage','第三张']].map(([k,label])=>'<option value="hero:'+k+'">'+label+'</option>').join('')+'</optgroup>';
+ const hero=photo.draft.demo||f.removedModules?.includes('hero')?'':'<optgroup label="首页轮播"><option value="hero:append">追加到轮播末尾</option>'+heroSelection(f).map((id,i)=>'<option value="hero:'+i+'">更换'+(i===0?'首图':'第 '+(i+1)+' 张')+'</option>').join('')+'</optgroup>';
  const cards=['plates','details'].filter(group=>!f.removedModules?.includes(group)).map(group=>'<optgroup label="'+(group==='plates'?'竖排系列':'影像选页')+'">'+f[group].map((c,i)=>'<option value="'+group+':'+i+'">'+e(c.title)+'</option>').join('')+'</optgroup>').join('');
  return '<div class="photo-placement"><label>放入首页模块<select id="photo-place"><option value="">选择位置</option>'+galleryDestinations()+hero+cards+'</select></label><button type="button" id="place-button">加入模块草稿</button></div>';
 }

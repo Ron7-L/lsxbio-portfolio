@@ -1,3 +1,4 @@
+import {carouselSlides} from './carousel.js';
 import {esc as e,media,icon,num} from './shared.js';
 
 import {orderedModules,applyType} from './composition.js';
@@ -18,10 +19,8 @@ export function mountExhibition(view,data,workUrl,onlyModule) {
   const available=new Set(photos.map(p=>p.id));
   const seriesLink=c=>'#/series/'+encodeURIComponent(c.id);
   const wants=id=>(!onlyModule||onlyModule===id)&&!f.removedModules?.includes(id);
-  const firstSeries=new Map(), coverSeries=new Map();
+  const firstSeries=new Map();
   for(const collection of collections){
-    const cover=collection.photos.includes(collection.cover)?collection.cover:collection.photos[0];
-    if(cover&&!coverSeries.has(cover))coverSeries.set(cover,collection);
     for(const id of collection.photos)if(!firstSeries.has(id))firstSeries.set(id,collection);
   }
   const workLink=p=>workUrl(p.id,firstSeries.get(p.id)?.id);
@@ -59,14 +58,9 @@ export function mountExhibition(view,data,workUrl,onlyModule) {
     sections.set(m.id,`<div class="gallery-section"><h2 class="gallery-title">${e(m.title)}</h2>${m.intro?'<p class="gallery-intro">'+e(m.intro)+'</p>':''}<div class="gallery-photos ${m.layout==='wide'?'wide':''}">${pictures}</div></div>`);
   }
   const names={plates:'摄影系列',details:'影像选页',...Object.fromEntries((f.modules||[]).map(m=>[m.id,m.title]))};
-  const slideSources=new Map();
-  for(const id of [f.heroImage,f.secondHeroImage,f.thirdHeroImage]){
-    if(id)slideSources.set(id,firstSeries.get(id));
-  }
-  for(const [id,series] of coverSeries){
-    if(!slideSources.has(id))slideSources.set(id,series);
-  }
-  const slides=[...slideSources.keys()].map(id=>byId.get(id)).filter(p=>p?.demo===false);
+  const playlist=carouselSlides(f,photos,collections);
+  const slides=playlist.map(item=>item.photo);
+  const slideSources=new Map(playlist.map(item=>[item.photo.id,item.series]));
   const slideLink=p=>workUrl(p.id,slideSources.get(p.id)?.id);
   const first=slides[0];
   const hero=wants('hero')?`<section class="opening" data-module="hero" aria-label="开篇影像" ${slides.length>1?'aria-roledescription="轮播"':''} style="--focus:${Number(f.focus)}%">

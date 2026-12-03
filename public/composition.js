@@ -1,3 +1,4 @@
+import {heroSelection} from './carousel.js';
 export const MAX_GALLERIES=60;
 export const MAX_GALLERY_PHOTOS=500;
 export {roleMap,fonts,orderedModules,photoRefs,newPhotoRefs,applyType};
@@ -17,7 +18,7 @@ function orderedModules(folio){
 function photoRefs(f){
  const hidden=new Set([...(f.hiddenModules||[]),...(f.removedModules||[])]);
  return [...new Set([
-   ...(hidden.has('hero')?[]:[f.heroImage,f.secondHeroImage,f.thirdHeroImage]),
+   ...(hidden.has('hero')?[]:heroSelection(f)),
    ...['plates','details'].flatMap(k=>hidden.has(k)?[]:f[k].filter(c=>c.visible).map(c=>c.image)),
    ...(f.modules||[]).filter(m=>!hidden.has(m.id)).flatMap(m=>m.photos)
  ].filter(Boolean))];
