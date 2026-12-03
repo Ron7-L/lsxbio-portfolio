@@ -36,12 +36,11 @@ docker build -t lsxbio-admin:local .
 
 ## 3. 本机停服务并传输
 
-等正在进行的上传和发布完成，通知摄影师暂时停止编辑。在本机 PowerShell 进入项目目录，停掉本项目的后台与隧道，再记录作品数、系列数和媒体校验码。
+等正在进行的上传和发布完成，通知摄影师暂时停止编辑。在本机 PowerShell 进入项目目录，停掉本项目的后台与隧道。
 
 ```powershell
 cd 'C:\Users\liuyuanyuan\Documents\Codex\2026-11-12\xian\lsxbio-portfolio'
 .\scripts\stop-admin-for-move.ps1
-node scripts/check-migration.mjs
 ```
 
 如果本机的脚本执行策略拦截了仓库脚本，可以用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop-admin-for-move.ps1` 仅为这次运行指定策略。想先确认会停哪两个进程，可加 `-WhatIf` 演练。
@@ -54,20 +53,14 @@ scp -r .env .local 登录名@目标主机地址:lsxbio-portfolio/
 
 `.local` 约 786 MB（编写说明时）。请复制整个目录，包括 SQLite 同目录下可能存在的 `-wal` 和 `-shm` 文件。`.local/media` 保存原片和展示图，`.local/tunnel/connector.json` 保存现有后台域名的隧道凭据，`.env` 保存验证码和发布配置。通过 SSH、SFTP 或加密移动硬盘传输这两项。保留本机的原始副本，直到验收并完成独立备份。
 
-## 4. 目标主机检查并启动
+## 4. 目标主机启动后台
 
-回到目标主机的 SSH 终端，先设置文件权限，再用镜像检查传过来的数据。
+文件传输完成后，回到目标主机的 SSH 终端，设置文件权限并启动后台。
 
 ```sh
 cd ~/lsxbio-portfolio
 chmod 600 .env
 docker compose run --rm --no-deps --user 0 backend sh -ec 'chown -R node:node /app/.local && chmod -R u+rwX,go-rwx /app/.local'
-docker compose run --rm --no-deps backend node scripts/check-migration.mjs
-```
-
-核对两边的作品数、系列数和媒体校验码。校验码覆盖每张原片、缩略图、封面和高清展示图的文件内容。三项都一致再启动；如果检查报错或校验码不同，先修正目录、权限或补传文件。
-
-```sh
 docker compose up -d --wait --wait-timeout 180
 docker compose ps
 ```
@@ -82,14 +75,11 @@ docker compose logs --tail=80 backend tunnel
 
 ## 5. 验收和交接
 
-1. 关闭 SSH，用手机流量和无痕窗口打开 [摄影后台](https://admin.lsxbio.com/admin)，用授权邮箱获取验证码并登录。
-2. 打开一张旧作品的高清预览，核对已有系列和轮播顺序。
-3. 上传一张测试照片，保留草稿。重新 SSH 到目标主机，执行下面的命令。最近几分钟内上传的原片路径应出现在输出中。容器的 `/app/.local` 对应目标主机的 `~/lsxbio-portfolio/.local`。
+目标主机启动后，关闭 SSH，本机后台保持停止。用手机检查三件事：
 
-   ```sh
-   cd ~/lsxbio-portfolio
-   docker compose exec -T backend find /app/.local/media -name original -mmin -10
-   ```
+1. 用无痕窗口打开[摄影后台](https://admin.lsxbio.com/admin)，能收到邮箱验证码并登录。
+2. 能看到原来的系列，打开其中一张旧照片能看到高清图。
+3. 上传一张新照片，保留为草稿。刷新页面后，草稿还在，照片也能打开。
 
 验收通过后，本机可以关机或移交。以后原片和数据库保存在目标主机；镜像重建可继续使用这份数据。请单独备份 `.env` 和停服后的整个 `.local`。旧本机移交前，还需按自己的留存要求处理原项目、下载目录和迁移副本。
 
