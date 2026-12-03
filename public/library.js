@@ -71,8 +71,8 @@ export function mountPhotoLibrary(host, photos, collections, activeId, onSelect)
     host.querySelector('#library-count').textContent = matches.length+' 幅作品';
     grid.innerHTML = slice.map(entry => {
       const p=entry.draft;
-      return `<button type="button" class="library-card" data-photo="${esc(entry.id)}" aria-pressed="${entry.id===activeId}">
-        <img src="${media(entry.id)}" alt="" loading="lazy">
+      return `<button type="button" class="library-card" data-photo="${esc(entry.id)}" data-publication="${publicationState(entry)}" aria-pressed="${entry.id===activeId}">
+        <img src="${media(entry.id)}" alt="" decoding="async" loading="lazy">
         <span>${esc(p.title)}</span><small>${photoStateLabel(entry)}</small></button>`;
     }).join('') || '<p class="note">没有匹配的作品。</p>';
     pager.innerHTML = pages < 2 ? '' : '<button type="button" data-step="-1" '+(!filters.page?'disabled':'')+'>上一页</button><span>'+(filters.page+1)+' / '+pages+'</span><button type="button" data-step="1" '+(filters.page+1===pages?'disabled':'')+'>下一页</button>';

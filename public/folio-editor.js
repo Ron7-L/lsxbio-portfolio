@@ -20,7 +20,7 @@ function mountFolioEditor(form,value,entries){
  const row=id=>entries.find(p=>p.id===id), module=()=>f.modules.find(m=>m.id===active);
  const name=id=>coreNames[id]||f.modules.find(m=>m.id===id)?.title||'新模块';
  const image=id=>id?(Object.hasOwn(house,id)?'/folio/'+id+'.jpg':media(id)):null;
- const thumbnail=(id,alt='')=>image(id)?`<img draggable="false" loading="lazy" src="${image(id)}" alt="${e(alt)}">`:'<span class="empty-pic" aria-hidden="true">＋</span>';
+ const thumbnail=(id,alt='')=>image(id)?`<img draggable="false" decoding="async" loading="lazy" src="${image(id)}" alt="${e(alt)}">`:'<span class="empty-pic" aria-hidden="true">＋</span>';
  const button=(op,label,extra='')=>`<button type="button" data-op="${op}" ${extra}>${label}</button>`;
  el.innerHTML=`<div class="studio-grid"><div class="studio-canvas"><section class="proof"><header><div class="preview-title"><span class="live-dot"></span><h2>实时预览</h2></div><div class="segmented" aria-label="预览尺寸"><button type="button" data-device="desktop" aria-pressed="true">桌面</button><button type="button" data-device="mobile" aria-pressed="false">手机</button></div></header><div class="proof-mat"><div class="proof-window"><iframe title="模块实时预览"></iframe></div></div><footer><span class="preview-caption"></span><small>点选文字可调整样式</small></footer></section>
  <section class="module-list"><header><div><h2>页面模块</h2><small>拖动卡片调整展示顺序</small><small class="module-usage"></small></div><div><button type="button" data-module-id="inner">内页文字</button> ${button('new','＋ 新建模块')}</div></header><div class="module-rows"></div></section>
@@ -47,7 +47,20 @@ function mountFolioEditor(form,value,entries){
  tray.querySelector('input').oninput=drawAssets;
  function arm(id){armedAsset=id;el.classList.toggle('asset-armed',Boolean(id));drawAssets();tell(id?'已选择「'+row(id).draft.title+'」。点选目标位置放入，再点照片可取消。':'')}
  const isCards=()=>['plates','details'].includes(active);
- function updatePreview(){cancelAnimationFrame(drawTicket);drawTicket=requestAnimationFrame(()=>preview.render(f,active))}
+ let previewVisible=true,previewDirty=false;
+ function updatePreview(){
+   previewDirty=true;
+   if(!previewVisible||drawTicket)return;
+   drawTicket=requestAnimationFrame(()=>{
+     drawTicket=0;
+     if(previewVisible&&previewDirty){previewDirty=false;preview.render(f,active)}
+   });
+ }
+ const visibility=new IntersectionObserver(([entry])=>{
+   previewVisible=entry.isIntersecting;
+   if(previewVisible&&previewDirty)updatePreview();
+ },{rootMargin:'160px'});
+ visibility.observe(el.querySelector('.proof'));
  function change(){
    dirty=true;el.querySelector('.edit-state').textContent='有未保存修改';
    updatePreview();
@@ -259,5 +272,5 @@ function mountFolioEditor(form,value,entries){
    const target=f.modules.find(item=>item.id===moduleId);
    if(target){target.photos=mergeUploadOrder(target.photos,photos);moduleList();inspector();updatePreview()}
  }
- return {appendUploaded,refreshAssets:drawAssets,read:()=>structuredClone(f),dirty:()=>dirty,destroy:()=>{cancelAnimationFrame(drawTicket);preview.destroy()}};
+ return {appendUploaded,refreshAssets:drawAssets,read:()=>structuredClone(f),dirty:()=>dirty,destroy:()=>{visibility.disconnect();cancelAnimationFrame(drawTicket);preview.destroy()}};
 }

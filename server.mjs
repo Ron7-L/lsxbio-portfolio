@@ -1,7 +1,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
+import {createHash,createHmac,randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
 import {readFile,writeFile,rm,stat} from 'node:fs/promises';
 import {openStore} from './lib/store.mjs';
 import {createPublisher} from './lib/publication.mjs';
@@ -22,11 +22,22 @@ const {db,get,add,pref,setPref}=store;
 const passFile=path.join(storage,'admin-password.txt');
 try {await writeFile(passFile,randomBytes(18).toString('base64url'),{flag:'wx',mode:0o600})} catch(e){if(e.code!=='EEXIST')throw e}
 const salt=randomBytes(16);
-const pass=scryptSync((await readFile(passFile,'utf8')).trim(),salt,32);
-const sessions=new Map(),limits=new Map();
-const remoteEmails=(process.env.REMOTE_ADMIN_EMAILS||'').split(',').map(s=>s.trim()).filter(Boolean);
+const localPassword=(await readFile(passFile,'utf8')).trim();
+const pass=scryptSync(localPassword,salt,32);
+const limits=new Map();
+const remoteEmails=(process.env.REMOTE_ADMIN_EMAILS||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
 const remoteLogin=createEmailChallenges(remoteEmails);
-setInterval(()=>{const t=Date.now();for(const [k,v] of sessions)if(v.expires<=t)sessions.delete(k);for(const [k,v] of limits)if(v.end<t)limits.delete(k)},300000).unref();
+const sessionSeconds=3*24*60*60;
+db.exec('CREATE TABLE IF NOT EXISTS admin_sessions (digest TEXT PRIMARY KEY,remote INTEGER NOT NULL,email TEXT,expires INTEGER NOT NULL)');
+const findSession=db.prepare('SELECT email FROM admin_sessions WHERE digest=? AND remote=? AND expires>?');
+const insertSession=db.prepare('INSERT INTO admin_sessions(digest,remote,email,expires) VALUES(?,?,?,?)');
+const revokeSession=db.prepare('DELETE FROM admin_sessions WHERE digest=?');
+const pruneSessions=db.prepare('DELETE FROM admin_sessions WHERE expires<=?');
+function sessionDigest(token,remote){
+  return (remote?createHash('sha256'):createHmac('sha256',localPassword)).update(token).digest('hex');
+}
+pruneSessions.run(Date.now());
+setInterval(()=>{const t=Date.now();pruneSessions.run(t);for(const [k,v] of limits)if(v.end<t)limits.delete(k)},300000).unref();
 const fail=(code,msg)=>{throw Object.assign(new Error(msg),{status:code})};
 function throttle(key,count,windowMs,message='操作较频繁，请稍后再试。'){
   const t=Date.now();let r=limits.get(key);if(!r||r.end<t){r={count:0,end:t+windowMs};limits.set(key,r)}
@@ -103,13 +114,14 @@ const route=async(req,res,remote=false)=>{
   const cookieName=remote?'__Host-lsx_remote':'lsx_session';
   const cookie=(value,seconds)=>cookieName+'='+value+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+seconds+(remote?'; Secure':'');
   const token=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookieName+'='))?.slice(cookieName.length+1);
-  const session=sessions.get(token);
-  const auth=session?.remote===remote&&session.expires>Date.now();
+  const digest=typeof token==='string'&&/^[a-f0-9]{64}$/.test(token)?sessionDigest(token,remote):null;
+  const session=digest&&findSession.get(digest,Number(remote),Date.now());
+  const auth=Boolean(session&&(!remote||remoteEmails.includes(session.email)));
   function signIn(email){
     const t=randomBytes(32).toString('hex');
-    if(auth)sessions.delete(token);
-    sessions.set(t,{expires:Date.now()+8*3600000,remote,email});
-    return send(200,{ok:true},undefined,{'Set-Cookie':cookie(t,28800)});
+    if(digest)revokeSession.run(digest);
+    insertSession.run(sessionDigest(t,remote),Number(remote),email,Date.now()+sessionSeconds*1000);
+    return send(200,{ok:true},undefined,{'Set-Cookie':cookie(t,sessionSeconds)});
   }
   const clientIp=req.headers['cf-connecting-ip'];
   const loginLimitKey=remote&&typeof clientIp==='string'&&isIP(clientIp)?'remote:'+clientIp:remote?'remote':'local';
@@ -132,7 +144,7 @@ const route=async(req,res,remote=false)=>{
     return signIn(remoteLogin.verify(v?.email,v?.challenge,v?.code));
   }
   if(p==='/api/logout'&&m==='POST'){
-    if(auth)sessions.delete(token);
+    if(digest)revokeSession.run(digest);
     return send(200,{ok:true},undefined,{'Set-Cookie':cookie('',0)});
   }
   if(remote&&read&&p==='/')return send(302,'','text/plain',{Location:'/admin'});

@@ -22,13 +22,14 @@ export function openPublication({dirty}) {
   const date = dialog.querySelector('small');
   const submit = dialog.querySelector('[data-submit]');
   const check = dialog.querySelector('[data-check]');
-  let timer, sending = false;
+  let timer, sending = false, watchedRelease, lastRelease, previousRelease;
   dialog.querySelector('header button').onclick = () => dialog.close();
   dialog.addEventListener('close', () => {clearTimeout(timer); dialog.remove();}, {once:true});
   dialog.showModal();
 
   function draw(state) {
-    info.textContent = phases[state.phase] || '正在读取发布状态';
+    const phaseText=phases[state.phase] || '正在读取发布状态';
+    if(info.textContent!==phaseText)info.textContent=phaseText;
     const counts = state.busy ? state : state.selection;
     if (Number.isInteger(counts?.photos)) {
       dialog.querySelector('[data-count]').textContent = (state.busy?'本次发布':'本机公开版本') + '　' + counts.photos + ' 张作品 · ' + counts.collections + ' 个系列';
@@ -48,12 +49,21 @@ export function openPublication({dirty}) {
     if (!dialog.open || sending) return;
     clearTimeout(timer);
     sending = true;
+    if(mode==='publish'){previousRelease=lastRelease||'';watchedRelease=undefined}
+    if(mode==='verify')watchedRelease=lastRelease;
     submit.disabled = true;
     check.disabled = true;
     try {
       const state = mode ? await api('/api/admin/publication','POST',{mode}) : await api('/api/admin/publication');
       if (!dialog.open) return;
       sending = false;
+      // A retried status read can arrive after a lost submission response.
+      if (state.release&&(state.busy||(previousRelease!==undefined&&state.release!==previousRelease))) watchedRelease=state.release;
+      lastRelease=state.release;
+      if (state.phase==='confirmed'&&watchedRelease===state.release&&watchedRelease) {
+        dialog.close();
+        return;
+      }
       draw(state);
       if (state.busy) timer = setTimeout(() => request(), 1300);
     } catch (error) {

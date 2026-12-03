@@ -9,6 +9,7 @@ import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createEmailChallenges,remoteHost} from '../lib/remote-login.mjs';
+import {DatabaseSync} from 'node:sqlite';
 
 test('only approved emails receive codes and can verify within the expiry and attempt limits',async()=>{
   const email='editor@example.org';
@@ -54,9 +55,13 @@ globalThis.fetch=async (url,options)=>{
   return Response.json({id:'test-mail'});
 };`);
   const email='editor@example.org',origin='https://'+remoteHost;
-  const child=spawn(process.execPath,['--import',pathToFileURL(mock).href,'server.mjs'],{cwd:root,windowsHide:true,stdio:'ignore',
-    env:{...process.env,PORT:String(local),REMOTE_ADMIN_PORT:String(remote),REMOTE_ADMIN_EMAILS:email,RESEND_API_KEY:'test-only',TEST_MAIL_FILE:mailFile,PORTFOLIO_DATA:dir}});
-  const exit=once(child,'exit');
+  let child,exit;
+  function start(){
+    child=spawn(process.execPath,['--import',pathToFileURL(mock).href,'server.mjs'],{cwd:root,windowsHide:true,stdio:'ignore',
+      env:{...process.env,PORT:String(local),REMOTE_ADMIN_PORT:String(remote),REMOTE_ADMIN_EMAILS:email,RESEND_API_KEY:'test-only',TEST_MAIL_FILE:mailFile,PORTFOLIO_DATA:dir}});
+    exit=once(child,'exit');
+  }
+  start();
   t.after(async()=>{if(child.exitCode===null)child.kill();await exit;await rm(dir,{recursive:true,force:true})});
   const call=(port,url,{method='GET',headers={},body}={})=>new Promise((resolve,reject)=>{
     const req=request({hostname:'127.0.0.1',port,path:url,method,headers:{
@@ -65,11 +70,15 @@ globalThis.fetch=async (url,options)=>{
     }},res=>{let text='';res.setEncoding('utf8');res.on('data',s=>text+=s);res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,text}))});
     req.on('error',reject);req.end(body?JSON.stringify(body):undefined);
   });
-  for(let i=0;i<200;i++){
-    if(child.exitCode!==null)throw Error('test server exited early');
-    try{if((await call(remote,'/admin')).status===200)break}catch{}
-    await delay(100);
+  async function waitForStart(){
+    for(let i=0;i<200;i++){
+      if(child.exitCode!==null)throw Error('test server exited early');
+      try{if((await call(remote,'/admin')).status===200)return}catch{}
+      await delay(100);
+    }
+    throw Error('test server did not start');
   }
+  await waitForStart();
   assert.equal((await call(remote,'/')).headers.location,'/admin');
   assert.equal((await call(remote,'/api/catalog')).status,401);
   assert.equal((await call(remote,'/api/admin?messages=none')).status,401);
@@ -99,11 +108,24 @@ globalThis.fetch=async (url,options)=>{
   const second=await post(remote,'/api/login/verify',{email,challenge,code});
   assert.equal(second.status,200);
   const raw=second.headers['set-cookie'][0];assert.match(raw,/^__Host-lsx_remote=/);assert.match(raw,/; Secure/);assert.match(raw,/; HttpOnly/);
+  assert.match(raw,/; Max-Age=259200(?:;|$)/);
+  assert.match(localLogin.headers['set-cookie'][0],/; Max-Age=259200(?:;|$)/);
   const cookie=raw.split(';')[0];
   assert.equal((await post(remote,'/api/login/verify',{email,challenge,code})).status,401);
   assert.equal((await call(remote,'/preview',{headers:{Cookie:cookie}})).status,200);
   assert.equal((await call(remote,'/api/admin?messages=none',{headers:{Cookie:cookie}})).status,200);
   assert.equal((await call(local,'/api/admin',{headers:{Cookie:cookie.replace('__Host-lsx_remote','lsx_session')}})).status,401);
+  child.kill();await exit;start();await waitForStart();
+  assert.equal((await call(remote,'/api/admin',{headers:{Cookie:cookie}})).status,200);
+  assert.equal((await call(local,'/api/admin',{headers:{Cookie:localCookie}})).status,200);
+  const db=new DatabaseSync(path.join(dir,'portfolio.sqlite'));
+  try{
+    const row=db.prepare('SELECT digest,expires FROM admin_sessions WHERE remote=1').get();
+    assert.notEqual(row.digest,cookie.split('=')[1]);
+    assert.ok(row.expires>Date.now()+71*3600000&&row.expires<=Date.now()+72*3600000);
+    db.prepare('UPDATE admin_sessions SET expires=? WHERE remote=0').run(Date.now()-1);
+  }finally{db.close()}
+  assert.equal((await call(local,'/api/admin',{headers:{Cookie:localCookie}})).status,401);
   assert.equal((await post(remote,'/api/logout',{}, {Cookie:cookie})).status,200);
   assert.equal((await call(remote,'/api/admin',{headers:{Cookie:cookie}})).status,401);
 });
