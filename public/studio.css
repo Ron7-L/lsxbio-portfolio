@@ -110,7 +110,6 @@
 .inspector{top:calc(76px + env(safe-area-inset-top));scroll-margin-block-start:calc(76px + env(safe-area-inset-top))}
 @media(max-width:760px),(pointer:coarse) and (max-width:1000px){
   body{padding-inline:env(safe-area-inset-left) env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom)}
-  .topbar{box-sizing:border-box;height:calc(54px + env(safe-area-inset-top));padding-top:env(safe-area-inset-top)}
   .inspector{top:calc(64px + env(safe-area-inset-top));scroll-margin-block-start:calc(64px + env(safe-area-inset-top))}
   .inspector-tabs button,.module-sort button,.choice-results button,.topbar button,.module-list>header button{min-height:44px}
   .inspector-body input:not([type=range]):not([type=checkbox]),.inspector-body textarea,.picker-dialog input[type=search],.choice-field input,.upload-dialog input:not([type=checkbox]){font-size:16px}

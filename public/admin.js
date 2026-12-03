@@ -42,23 +42,28 @@ function login(){
  const art=root.querySelector('.login-art');api('/api/catalog').then(c=>{const photo=c.photos.find(p=>p.id===c.folio.heroImage&&!p.demo);if(!photo||!art.isConnected)return;const img=new Image();img.alt='';img.src=media(photo.id,'cover');art.append(img);const title=document.createElement('span');title.textContent=photo.title;art.append(title)}).catch(()=>{});
  listen('#login','submit',async ev=>{ev.preventDefault();await api('/api/login','POST',{password:ev.target.elements.password.value});await reload()});
 }
+function studioToolbar(){
+ const title=remoteAdmin?'摄影工作室':'本机摄影工作室';
+ return `<header class="topbar">
+   <div class="crumb"><span class="studio-mark">${icon('mount',19)}</span><strong>${title}</strong><span class="crumb-page">${icon('right',12)}${e(tabs[tab])}</span></div>
+   <div class="header-tools">
+     <button type="button" id="header-upload" class="header-upload solid" aria-haspopup="dialog"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3m-4.5 4.5L12 3l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>上传照片</button>
+     <button type="button" id="header-publish" aria-haspopup="dialog"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m21 3-6.4 18-4-7.6L3 9.4 21 3Zm0 0L10.6 13.4"/></svg>发布到主站</button>
+     <a class="visit-site" href="${previewHome}" target="_blank" rel="noopener">${remoteAdmin?'站点预览':'本机预览'} ${icon('out',14)}</a>
+   </div>
+ </header>`;
+}
 function render(){
  studio?.destroy();studio=null;formDirty=false;syncPlacement=()=>{};refreshAfterUpload=()=>{};
  const nav=(keys)=>keys.map(k=>'<button type="button" data-tab="'+k+'" aria-current="'+(k===tab?'page':'false')+'">'+navIcon(k)+'<span>'+tabs[k]+'</span></button>').join('');
  const hero=get(get('folio')?.live?.heroImage);
  if(hero)document.body.style.setProperty('--workspace-image','url("'+media(hero.id)+'")');
- root.innerHTML='<div class="shell"><aside class="sidebar">'+brand()+'<nav class="side" aria-label="工作室导航"><div class="nav-label">内容管理</div>'+nav(['folio','photos','collections','layout'])+'<div class="nav-label">设置</div>'+nav(['site','discussion'])+'</nav><div class="side-foot">'+(hero?'<a href="/" class="current-cover"><img alt="" src="'+media(hero.id)+'"><span><small>当前首页首图</small><strong>'+e(hero.live?.title||hero.draft.title)+'</strong></span></a>':'')+'<button type="button" id="logout">退出登录</button></div></aside><section class="panel" data-panel="'+tab+'"><header class="topbar"><div class="crumb">本机摄影工作室</div><div class="header-tools"><button type="button" id="header-upload" class="header-upload solid" aria-haspopup="dialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>上传照片</button><a class="visit-site" href="/" target="_blank" rel="noopener">查看网站 '+icon('out',14)+'</a></div></header><div class="page-heading"><div><h1>'+tabs[tab]+'</h1><p>'+hints[tab]+'</p></div><div class="page-actions"></div></div><p id="status" role="status"></p><div id="region"></div></section></div>';
+ root.innerHTML='<div class="shell"><aside class="sidebar">'+brand()+'<nav class="side" aria-label="工作室导航"><div class="nav-label">内容管理</div>'+nav(['folio','photos','collections','layout'])+'<div class="nav-label">设置</div>'+nav(['site','discussion'])+'</nav><div class="side-foot">'+(hero?'<a href="/" class="current-cover"><img alt="" src="'+media(hero.id)+'"><span><small>当前首页首图</small><strong>'+e(hero.live?.title||hero.draft.title)+'</strong></span></a>':'')+'<button type="button" id="logout">退出登录</button></div></aside><section class="panel" data-panel="'+tab+'">'+studioToolbar()+'<div class="page-heading"><div><h1>'+tabs[tab]+'</h1><p>'+hints[tab]+'</p></div><div class="page-actions"></div></div><p id="status" role="status"></p><div id="region"></div></section></div>';
  root.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(b.dataset.tab===tab||!canLeave())return;tab=b.dataset.tab;history.replaceState(null,'','#'+tab);render()});listen('#logout','click',async()=>{if(!canLeave())return;await api('/api/logout','POST');login()});
  $('#header-upload').onclick=launchUpload;
- const publish=document.createElement('button');
- publish.type='button';publish.id='header-publish';publish.textContent='发布到主站';
- publish.setAttribute('aria-haspopup','dialog');
- publish.onclick=()=>openPublication({dirty:hasEdits()});
- $('#header-upload').after(publish);
- $('.visit-site').firstChild.textContent=remoteAdmin?'站点预览 ':'本机预览 ';
+ $('#header-publish').onclick=()=>openPublication({dirty:hasEdits()});
  if(remoteAdmin){
-   $('.crumb').textContent='摄影工作室';
-   for(const link of root.querySelectorAll('.visit-site,.current-cover,.brand'))link.href=previewHome;
+   for(const link of root.querySelectorAll('.current-cover,.brand'))link.href=previewHome;
  }
  if(tab==='discussion')discussion();else editor();
  showChoices(root);
