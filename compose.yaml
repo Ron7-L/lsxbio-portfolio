@@ -1,0 +1,63 @@
+name: lsxbio
+services:
+  backend:
+    image: lsxbio-admin:local
+    pull_policy: never
+    build: .
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORTFOLIO_DATA: /app/.local
+      PORT: ${PORT:-8788}
+      REMOTE_ADMIN_PORT: ${REMOTE_ADMIN_PORT:-8790}
+    volumes:
+      - type: bind
+        source: ./.local
+        target: /app/.local
+        bind:
+          create_host_path: false
+    command:
+      - sh
+      - -ec
+      - |
+        test -s .local/portfolio.sqlite && test -s .local/admin-password.txt || { echo 'Restore the existing .local directory before starting.' >&2; exit 1; }
+        exec node server.mjs
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          require('node:http').get({hostname:'127.0.0.1',port:process.env.REMOTE_ADMIN_PORT,path:'/admin',headers:{host:'admin.lsxbio.com','x-forwarded-proto':'https'}}, r=>{r.resume();process.exitCode=r.statusCode===200?0:1}).on('error',()=>{process.exitCode=1})
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 4
+  tunnel:
+    image: lsxbio-admin:local
+    pull_policy: never
+    init: true
+    restart: unless-stopped
+    network_mode: service:backend
+    depends_on:
+      backend:
+        condition: service_healthy
+        restart: true
+    environment:
+      TUNNEL_METRICS: 127.0.0.1:20241
+      PORT: ${PORT:-8788}
+      REMOTE_ADMIN_PORT: ${REMOTE_ADMIN_PORT:-8790}
+    volumes:
+      - type: bind
+        source: ./.local/tunnel
+        target: /app/.local/tunnel
+        bind:
+          create_host_path: false
+    command: ["node", "scripts/admin-tunnel.mjs"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:20241/ready').then(r=>{process.exitCode=r.ok?0:1}).catch(()=>{process.exitCode=1})"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
