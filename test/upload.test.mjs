@@ -135,13 +135,14 @@ test('photo upload, retry and draft placement through the HTTP service',async t=
     assert.equal((await del('folio',1)).status,400);
     assert.equal((await post(route,{action:'publish',rev:entry.rev,value:entry.draft})).status,200);
     const current=await entries(),photo=current.find(r=>r.id===id),folio=current.find(r=>r.id==='folio');
-    const other=current.find(r=>r.kind==='photo'&&r.live&&r.id!==id);
+    const other=(await (await upload(png)).json()).entry;
+    assert.equal((await post('/api/admin/entries/'+other.id,{action:'publish',rev:other.rev,value:other.draft})).status,200);
     const series=(await (await post('/api/admin/collections',{title:'删除测试',intro:'',photos:[id,other.id],cover:id})).json()).id;
     const seriesRow=(await entries()).find(r=>r.id===series);
     assert.equal((await post('/api/admin/entries/'+series,{rev:seriesRow.rev,value:seriesRow.draft,action:'publish'})).status,200);
     const module={id:'m-delete-test',layout:'grid',intro:'',title:'测试模块',photos:[other.id,id]};
     const value={...folio.draft,heroImage:id,modules:[module],moduleOrder:[module.id]};
-    value.plates[0]={...value.plates[0],image:id,target:id};
+    value.plates[0]={...value.plates[0],image:id};
     assert.equal((await post('/api/admin/entries/folio',{action:'publish',rev:folio.rev,value})).status,200);
     const saved=(await entries()).find(r=>r.id==='folio');
     assert.equal((await post('/api/admin/entries/folio',{action:'draft',rev:saved.rev,value:{...value,removedModules:['hero'],modules:[],moduleOrder:[]}})).status,200);

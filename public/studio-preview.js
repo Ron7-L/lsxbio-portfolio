@@ -13,7 +13,7 @@ export function studioCatalog(folio,entries,active='hero'){
   const order=entries.find(r=>r.kind==='layout')?.live.collections||[];
   const visible=new Set(photos.map(p=>p.id));
   const collections=order.map(id=>entries.find(r=>r.id===id)).filter(r=>r?.live).map(r=>({...r.live,id:r.id,photos:r.live.photos.filter(id=>visible.has(id))})).filter(c=>c.photos.length);
-  return {folio:inspectedFolio,photos,collections};
+  return {folio:inspectedFolio,photos,collections,themes:entries.filter(r=>r.kind==='theme').map(r=>({id:r.id,...r.live}))};
 }
 
 function studioPreview(host,entries,onText){
@@ -52,14 +52,14 @@ function studioPreview(host,entries,onText){
    scheduleResize();
  });
  function render(folio,active){
-   const {folio:inspectedFolio,photos,collections}=studioCatalog(folio,entries,active);
+   const {folio:inspectedFolio,photos,collections,themes}=studioCatalog(folio,entries,active);
    if(active==='inner'){
      const c=collections.find(c=>c.photos.includes(folio.heroImage))||collections[0];
      const p=photos.find(p=>p.id===folio.heroImage)||photos[0];
      art.innerHTML=`<section class="inner"><div class="sectiontitle"><h1>${e(c?.title||'作品集')}</h1><span>Collection</span></div><p class="lead">${e(c?.intro||'')}</p>${p?`<article class="workcard"><img style="width:100%;max-height:280px;object-fit:cover" alt="" src="${media(p.id,'cover')}"><h3>${e(p.title)}</h3><p class="photo-caption">${e(p.notes)}</p></article><div class="detail-heading"><div><span class="place">${e(p.location||'拍摄地点')}</span><time class="taken">${e(p.taken||'拍摄年月')}</time></div></div>`:''}</section>`;
      applyType(art,'inner',folio.textStyles.inner);
    }else{
-     mountExhibition(art,{folio:inspectedFolio,photos,collections},id=>'#/photo/'+id,active);
+     mountExhibition(art,{folio:inspectedFolio,photos,collections,themes},id=>'#/photo/'+id,active);
      if(!art.querySelector('[data-module]'))art.innerHTML='<p style="padding:32px;color:#ddd">此模块中的卡片均已隐藏</p>';
    }
    for(const [role,[,selector]] of Object.entries(roleMap[active]||roleMap.gallery)){

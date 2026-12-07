@@ -9,7 +9,7 @@ export {mountFolioEditor};
 const house={lakeside:'湖畔暮色',garden:'园林',court:'庭院',water:'山湖',wood:'林间'};
 const coreNames={hero:'首页轮播',plates:'竖排系列',details:'影像选页',inner:'内页文字'};
 let lastActive='hero';
-function mountFolioEditor(form,value,entries){
+function mountFolioEditor(form,value,entries,openTheme){
  const f=structuredClone(value);
  f.modules??=[];f.textStyles??={};f.moduleOrder=orderedModules(f);f.hiddenModules??=[];
  const el=form.querySelector('.folio-config');
@@ -25,7 +25,7 @@ function mountFolioEditor(form,value,entries){
  const thumbnail=(id,alt='')=>image(id)?`<img draggable="false" decoding="async" loading="lazy" src="${image(id)}" alt="${e(alt)}">`:'<span class="empty-pic" aria-hidden="true">＋</span>';
  const button=(op,label,extra='')=>`<button type="button" data-op="${op}" ${extra}>${label}</button>`;
  el.innerHTML=`<div class="studio-grid"><div class="studio-canvas"><section class="proof"><header><div class="preview-title"><span class="live-dot"></span><h2>实时预览</h2></div><div class="segmented" aria-label="预览尺寸"><button type="button" data-device="desktop" aria-pressed="true">桌面</button><button type="button" data-device="mobile" aria-pressed="false">手机</button></div></header><div class="proof-mat"><div class="proof-window"><iframe title="模块实时预览"></iframe></div></div><footer><span class="preview-caption"></span><small>点选文字可调整样式</small></footer></section>
- <section class="module-list"><header><div><h2>页面模块</h2><small>拖动卡片调整展示顺序</small><small class="module-usage"></small></div><div><button type="button" data-module-id="inner">内页文字</button> ${button('new','＋ 新建模块')}</div></header><div class="module-rows"></div></section>
+ <section class="module-list"><header><div><h2>页面模块</h2><small>拖动卡片调整展示顺序</small><small class="module-usage"></small></div><div><button type="button" data-module-id="inner">内页文字</button> ${button('new','＋ 新建照片模块')}</div></header><div class="module-rows"></div></section>
  <section class="asset-tray"><header><div><h2>照片素材</h2><small>将作品拖入轮播位、内容卡片或照片模块</small></div><button type="button" data-op="tray" aria-expanded="false">展开作品库</button></header><div class="asset-body" hidden><input type="search" aria-label="筛选照片素材" placeholder="搜索作品名称"><div class="asset-grid"></div></div></section></div>
  <aside class="inspector"><div class="inspector-heading"><div><small>模块设置</small><h2 class="inspector-name"></h2></div><span class="edit-state" role="status">草稿</span></div><div class="segmented inspector-tabs"><button type="button" data-pane="content">内容</button><button type="button" data-pane="type">文字样式</button></div><div class="inspector-body"></div></aside></div><p class="board-feedback" role="status"></p>`;
  const preview=studioPreview(el.querySelector('.proof'),entries,(selectedRole,index)=>{
@@ -117,12 +117,12 @@ function mountFolioEditor(form,value,entries){
  }
  function cardFields(){
    const detail=active==='details',prefix=detail?'detail':'plate',cards=f[active],card=cards[cardIndex];
-   const targets=[['','跟随现有编排'],...entries.filter(p=>p.kind==='collection'&&p.live).map(p=>[p.id,'系列 · '+p.live.title]),...entries.filter(p=>p.kind==='photo'&&p.live).map(p=>[p.id,'作品 · '+p.live.title])];
-   if(card.target&&!targets.some(([id])=>id===card.target))targets.push([card.target,'当前未公开的目标']);
+   const others=new Set([...f.plates,...f.details].filter(c=>c!==card).map(c=>c.target));
+   const targets=entries.filter(p=>p.kind==='theme').map(p=>[p.id,p.live.title+(others.has(p.id)?' · 互换入口':'')]);
    return `<details class="section-copy"><summary>分节标题与题字</summary>${field(prefix+'Title','分节标题',f[prefix+'Title'],20)}${field(prefix+'Mark','题字',f[prefix+'Mark'],2)}${field(prefix+'Label','栏目小字',f[prefix+'Label']??(detail?'影像选页':'摄影系列'),32)}${field(prefix+'English','英文小字',f[prefix+'English']??(detail?'SELECTED STUDIES':'PHOTOGRAPHIC SERIES'),60)}</details>
-   <div class="subhead"><h3>编辑卡片</h3><div>${button('card-up','←',`aria-label="卡片向前" ${cardIndex===0?'disabled':''}`)}${button('card-down','→',`aria-label="卡片向后" ${cardIndex===cards.length-1?'disabled':''}`)}</div></div><div class="card-strip">${cards.map((c,i)=>`<button type="button" draggable="true" data-drag="card" data-drop="card" data-key="${i}" data-card-select="${i}" aria-label="${e(c.title)}" aria-pressed="${i===cardIndex}">${thumbnail(c.image)}</button>`).join('')}</div>
-   ${toggle('card','显示这张卡片',card.visible)}${photoSlot('card',card.image,'卡片配图')}${field('card.title','卡片标题',card.title,16)}${field('card.caption','卡片题注',card.caption,52)}
-   ${detail?field('card.mark','卡片题字',card.mark,2)+field('card.english','卡片英文',card.english,20):''}<label>点击前往<select data-field="card.target">${options(targets,card.target)}</select></label>`;
+   <div class="subhead"><h3>编辑卡片</h3><div>${button('card-up','←',`aria-label="卡片向前" ${cardIndex===0?'disabled':''}`)}${button('card-down','→',`aria-label="卡片向后" ${cardIndex===cards.length-1?'disabled':''}`)}</div></div><div class="card-strip">${cards.map((c,i)=>`<button type="button" draggable="true" data-drag="card" data-drop="card" data-key="${i}" data-card-select="${i}" aria-label="${e(row(c.target)?.live?.title||c.title)}" aria-pressed="${i===cardIndex}">${thumbnail(c.image)}</button>`).join('')}</div>
+   ${toggle('card','显示这张卡片',card.visible)}${photoSlot('card',card.image,'卡片配图')}${field('card.caption','卡片题注',card.caption,52)}
+   ${detail?field('card.mark','卡片题字',card.mark,2)+field('card.english','卡片英文',card.english,20):''}<label>首页入口对应主题<select data-field="card.target">${options(targets,card.target)}</select></label>${button('manage-theme','管理此主题的子版块')}`;
  }
  function content(){
    if(active==='hero')return heroFields()+`<label>上下裁切中心 <output>${f.focus}%</output><input type="range" data-focus min="0" max="100" value="${f.focus}"></label><h3>首屏文字</h3>${field('title','主标题',f.title,32)}${field('eyebrow','眉题',f.eyebrow,40)}${field('subtitle','副标题',f.subtitle,60)}${field('inscription','底部题记',f.inscription,30)}`;
@@ -155,7 +155,12 @@ function mountFolioEditor(form,value,entries){
    return styles;
  }
  function assignField(key,val){
-   if(key.startsWith('card.'))f[active][cardIndex][key.slice(5)]=val;
+   if(key==='card.target'){
+     const current=f[active][cardIndex];
+     const previous=[...f.plates,...f.details].find(c=>c!==current&&c.target===val);
+     if(previous)previous.target=current.target;
+     current.target=val;
+   }else if(key.startsWith('card.'))f[active][cardIndex][key.slice(5)]=val;
    else (module()||f)[key]=val;
  }
  function refresh(){moduleList();inspector();change()}
@@ -172,6 +177,7 @@ function mountFolioEditor(form,value,entries){
  };
  body.onchange=ev=>{
    const b=ev.target,key=b.dataset.switch;
+   if(b.dataset.field==='card.target'){refresh();return}
    if(b.matches('[data-role]')){role=b.value;inspector();return}
    if(b.matches('[data-scope]')){scope=b.value;inspector();return}
    if(b.matches('[data-layout]')){module().layout=b.value;refresh();return}
@@ -205,6 +211,7 @@ function mountFolioEditor(form,value,entries){
    if(b.dataset.pane){tab=b.dataset.pane;inspector();return}
    if(b.hasAttribute('data-card-select')){cardIndex=Number(b.dataset.cardSelect);inspector();return}
    const pick=b.dataset.pick,op=b.dataset.op,m=module();
+   if(op==='manage-theme'){openTheme(f[active][cardIndex].target);return}
    if(op==='hero-add'){
      if(armedAsset){place(armedAsset,b);return}
      const ids=heroSelection(f);

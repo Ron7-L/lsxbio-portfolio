@@ -24,25 +24,21 @@ export function mountExhibition(view,data,workUrl,onlyModule) {
     for(const id of collection.photos)if(!firstSeries.has(id))firstSeries.set(id,collection);
   }
   const workLink=p=>workUrl(p.id,firstSeries.get(p.id)?.id);
-  function destination(target,fallback) {
-    const c=collections.find(c=>c.id===target);
-    if(c)return seriesLink(c);
-    const p=photos.find(p=>p.id===target);
-    return p?workLink(p):target?'#/works':fallback;
-  }
+  const themes=new Map((data.themes||[]).map(theme=>[theme.id,theme]));
+  const themeLink=id=>'#/theme/'+encodeURIComponent(id)+(location.hash.includes('preview=folio')?'?preview=folio':'');
   function panel(card,i) {
-    const fallback=collections[i]?seriesLink(collections[i]):'#/works';
-    return `<a class="ink-panel seriescard" data-card="${i}" aria-label="${e(card.title)}" href="${destination(card.target,fallback)}">
+    const title=themes.get(card.target)?.title||card.title;
+    return `<a class="ink-panel seriescard" data-card="${i}" aria-label="${e(title)}" href="${themeLink(card.target)}">
       <img class="plate-image" loading="lazy" alt="" src="${photoUrl(card.image,available,backgrounds[i+1])}">
-      <div class="panel-writing"><h3 style="--characters:${Array.from(card.title).length}">${e(card.title)}</h3><p>${e(card.caption)}</p></div>
+      <div class="panel-writing"><h3 style="--characters:${Array.from(title).length}">${e(title)}</h3><p>${e(card.caption)}</p></div>
       <span class="panel-open" aria-hidden="true">${icon('out',17)}</span></a>`;
   }
   function study(card,i) {
-    const fallback=photos[i]?workLink(photos[i]):'#/works';
-    return `<a class="study" data-card="${i}" aria-label="${e(card.title)}" href="${destination(card.target,fallback)}">
+    const title=themes.get(card.target)?.title||card.title;
+    return `<a class="study" data-card="${i}" aria-label="${e(title)}" href="${themeLink(card.target)}">
       <div class="study-photo"><img loading="lazy" alt="" src="${photoUrl(card.image,available,backgrounds[i+1])}">
         <span class="study-symbol"><span class="study-mark">${e(card.mark)}</span><small>${e(card.english)}</small></span>
-        <span class="study-name">${e(card.title)}</span></div>
+        <span class="study-name">${e(title)}</span></div>
       <p>${e(card.caption)}</p></a>`;
   }
   const plates=wants('plates')&&f.plates.map((c,i)=>c.visible?panel(c,i):'').join('');

@@ -7,11 +7,11 @@ import {mountEmailLogin} from './email-login.js';
 import {choosePhotos} from './media-picker.js';
 import {mountFolioEditor} from './folio-editor.js';
 import {api,esc as e,media,icon} from './shared.js';
-import {mountPhotoLibrary,revealPhoto, photoLibraryMarkup, photoReferences, photoStateLabel,collectionLabels} from './library.js';
+import {mountPhotoLibrary,revealPhoto, photoLibraryMarkup, photoReferences} from './library.js';
 const $=q=>document.querySelector(q),root=$('#dashboard');
 const remoteAdmin=location.hostname==='admin.lsxbio.com';
 const previewHome=remoteAdmin?'/preview':'/';
-let creatingSeries=false,pendingSeriesId='';
+let creatingSeries=false,pendingSeriesId='',activeTheme;
 let model,tab='folio',selection={},editOrder=[],studio,formDirty=false;
 const navIcons={photos:'M3 5h18v14H3z M3 15l5-5 4 4 3-3 6 6',collections:'M3 7h7l2 2h9v11H3z M4 4h8l2 2h6',layout:'M3 4h18v4H3z M3 12h7v8H3z M14 12h7v8h-7z',folio:'M3 4h18v16H3z M14 4v16 M5 15l3-3 3 3',site:'M3 7h18 M3 17h18 M8 4v6 M16 14v6',discussion:'M3 4h18v13H8l-5 4z'};
 const navIcon=k=>'<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="'+navIcons[k]+'"/></svg>';
@@ -19,8 +19,8 @@ let syncPlacement=()=>{},refreshAfterUpload=()=>{};
 const hasEdits=()=>formDirty||Boolean(studio?.dirty());
 function canLeave(){return !hasEdits()||confirm('离开会放弃未保存的修改。继续？')}
 window.addEventListener('beforeunload',ev=>{if(hasEdits()){ev.preventDefault();ev.returnValue=''}});
-const tabs={folio:'首页编排',photos:'作品库',collections:'摄影系列',layout:'系列顺序',site:'网站资料',discussion:'留言审核'};
-const hints={folio:'调整首页模块、轮播照片与文字样式。',photos:'上传照片，整理作品信息与展示位置。',collections:'选择封面，编排系列里的照片。',layout:'拖动系列卡片，调整作品集和轮播的系列顺序。',site:'管理网站署名、简介与联系方式。',discussion:'管理作品留言与审核状态。'};
+const tabs={folio:'首页编排',photos:'作品库',collections:'主题与子版块',layout:'子版块顺序',site:'网站资料',discussion:'留言审核'};
+const hints={folio:'调整首页入口顺序、配图与文字样式。',photos:'上传照片，整理作品信息与展示位置。',collections:'选择主题，编辑子版块的标题、归属和作品。',layout:'拖动子版块调整展示顺序。同一主题下的子版块按这里的先后排列。',site:'管理网站署名、简介与联系方式。',discussion:'管理作品留言与审核状态。'};
 const brand=()=>'<a class="brand" href="/" aria-label="LSXBIO 首页"><span>'+icon('mount',25)+'</span>LSXBIO</a>';
 const all=k=>model.entries.filter(r=>r.kind===k),get=id=>model.entries.find(r=>r.id===id);
 const text=(name,label,value,limit,required=false)=>'<label>'+label+'<input name="'+name+'" maxlength="'+limit+'" value="'+e(value)+'" '+(required?'required':'')+'></label>';
@@ -60,7 +60,7 @@ function render(){
  if(hero)document.body.style.setProperty('--workspace-image','url("'+media(hero.id)+'")');
  root.innerHTML='<div class="shell"><aside class="sidebar">'+brand()+'<nav class="side" aria-label="工作室导航"><div class="nav-label">内容管理</div>'+nav(['folio','photos','collections','layout'])+'<div class="nav-label">设置</div>'+nav(['site','discussion'])+'</nav><div class="side-foot">'+(hero?'<a href="/" class="current-cover"><img alt="" src="'+media(hero.id)+'"><span><small>当前首页首图</small><strong>'+e(hero.live?.title||hero.draft.title)+'</strong></span></a>':'')+'<button type="button" id="logout">退出登录</button></div></aside><section class="panel" data-panel="'+tab+'">'+studioToolbar()+'<div class="page-heading"><div><h1>'+tabs[tab]+'</h1><p>'+hints[tab]+'</p></div><div class="page-actions"></div></div><p id="status" role="status"></p><div id="region"></div></section></div>';
  root.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(b.dataset.tab===tab||!canLeave())return;tab=b.dataset.tab;history.replaceState(null,'','#'+tab);render()});listen('#logout','click',async()=>{if(!canLeave())return;await api('/api/logout','POST');login()});
- $('#header-upload').onclick=launchUpload;
+ $('#header-upload').onclick=()=>launchUpload();
  $('#header-publish').onclick=()=>openPublication({dirty:hasEdits()});
  if(remoteAdmin){
    for(const link of root.querySelectorAll('.current-cover,.brand'))link.href=previewHome;
@@ -84,11 +84,21 @@ function cacheEntry(entry){
  const index=model.entries.findIndex(item=>item.id===entry.id);
  if(index<0)model.entries.push(entry);else if(model.entries[index].rev<=entry.rev)model.entries[index]=entry;
 }
-function launchUpload(){
- const labels=collectionLabels(all('collection'));
- const collections=all('collection').map(c=>'<option value="'+e(c.id)+'">'+e(labels.get(c.id))+'</option>').join('');
+function themeOrder(){
+ const f=get('folio').draft;
+ return [...new Set([...f.plates,...f.details].map(c=>c.target).concat(all('theme').map(t=>t.id)))].map(get).filter(Boolean);
+}
+function sectionPath(c){
+ return (get(c.draft.themeId)?.draft.title||'待归类')+' › '+c.draft.title;
+}
+function sectionOptions(photoId=''){
+ const occupied=photoId&&all('collection').some(c=>c.draft.photos.includes(photoId)||c.live?.photos.includes(photoId));
+ if(occupied)return '';
+ return '<optgroup label="主题下的子版块">'+all('collection').map(c=>'<option value="'+e(c.id)+'">'+e(sectionPath(c))+'</option>').join('')+'</optgroup>';
+}
+function launchUpload(initialDestination=''){
  openUpload({
-   destinations:galleryDestinations()+(collections?'<optgroup label="摄影系列">'+collections+'</optgroup>':''),
+   initialDestination,destinations:galleryDestinations()+sectionOptions(),
    onPhoto:cacheEntry,canView:canLeave,
    async place(destination,photos){
      if(studio&&destination.startsWith('module:')){
@@ -96,7 +106,7 @@ function launchUpload(){
        if(target&&mergeUploadOrder(target.photos,photos).length>MAX_GALLERY_PHOTOS)throw Error('该模块最多放 500 张照片。已上传的照片保存在作品库。');
      }
      const result=await api('/api/admin/upload-placement','POST',{destination,photos});
-     syncPlacement(result,destination,photos);cacheEntry(result.entry);
+     syncPlacement(result,destination,photos);cacheEntry(result.entry);return result;
    },
    onDone(viewId,count){
      if(viewId){
@@ -133,24 +143,39 @@ async function savePlacement(folio,slot,ids){
 function placementFields(photo){
  const f=get('folio')?.draft;if(!f)return '';
  const hero=photo.draft.demo||f.removedModules?.includes('hero')?'':'<optgroup label="首页轮播"><option value="hero:append">追加到轮播末尾</option>'+heroSelection(f).map((id,i)=>'<option value="hero:'+i+'">更换'+(i===0?'首图':'第 '+(i+1)+' 张')+'</option>').join('')+'</optgroup>';
- const cards=['plates','details'].filter(group=>!f.removedModules?.includes(group)).map(group=>'<optgroup label="'+(group==='plates'?'竖排系列':'影像选页')+'">'+f[group].map((c,i)=>'<option value="'+group+':'+i+'">'+e(c.title)+'</option>').join('')+'</optgroup>').join('');
- return '<div class="photo-placement"><label>放入首页模块<select id="photo-place"><option value="">选择位置</option>'+galleryDestinations()+hero+cards+'</select></label><button type="button" id="place-button">加入模块草稿</button></div>';
+ const sections=photo.draft.demo?'':sectionOptions(photo.id);
+ const cards=['plates','details'].filter(group=>!f.removedModules?.includes(group)).map(group=>'<optgroup label="'+(group==='plates'?'竖排系列':'影像选页')+'">'+f[group].map((c,i)=>'<option value="'+group+':'+i+'">'+e(get(c.target)?.draft.title||c.title)+'</option>').join('')+'</optgroup>').join('');
+ return '<div class="photo-placement"><label>作品展示位置<select id="photo-place"><option value="">选择位置</option>'+sections+galleryDestinations()+hero+cards+'</select></label><button type="button" id="place-button">放入所选位置</button></div>';
 }
-function options(arr,selected){const labels=collectionLabels(arr.filter(r=>r.kind==='collection'));return arr.map(r=>'<option value="'+r.id+'" '+(r.id===selected?'selected':'')+'>'+e(labels.get(r.id)||r.draft.title||r.id)+' · '+(r.kind==='photo'?photoStateLabel(r):r.live?'已发布':'草稿')+'</option>').join('')}
 function editor(keepLibrary=false){
  const reg=$('#region');let pre='', r;
- if(tab==='photos'||tab==='collections'){
-   const list=all(tab==='photos'?'photo':'collection');r=get(selection[tab])||list[0];selection[tab]=r?.id;
-   const picker=tab==='photos'?photoLibraryMarkup():'';
-   pre=(tab==='photos'?'':'<button id="new-collection">新建系列</button>')+picker+(tab==='collections'?'<label>当前系列<select id="choose">'+options(list,r?.id)+'</select></label>':'');
+ if(tab==='photos'){
+   r=get(selection.photos)||all('photo')[0];selection.photos=r?.id;pre=photoLibraryMarkup();
+ }else if(tab==='collections'){
+   const themes=themeOrder();
+   activeTheme??=themes[0]?.id||'';
+   const theme=get(activeTheme),f=get('folio').draft;
+   const home=new Set([...f.plates,...f.details].map(c=>c.target));
+   const order=get('layout').draft.collections;
+   const rank=id=>order.includes(id)?order.indexOf(id):Infinity;
+   const children=all('collection').filter(c=>(c.draft.themeId||'')===activeTheme).sort((a,b)=>rank(a.id)-rank(b.id));
+   r=children.find(c=>c.id===selection.collections)||theme||children[0];
+   selection.collections=r?.id;
+   const navigation=(id,label,attr,chosen)=>'<button type="button" '+attr+'="'+e(id)+'" aria-pressed="'+chosen+'">'+e(label)+'</button>';
+   pre='<div class="theme-manager"><header><h2>首页主题</h2><button type="button" id="new-theme">新增主题</button></header><nav class="choice-pills" aria-label="主题">'+
+     themes.map(t=>navigation(t.id,t.draft.title+(home.has(t.id)?'':' · 未设入口'),'data-theme-id',activeTheme===t.id)).join('')+navigation('','待归类','data-theme-id',!activeTheme)+'</nav>'+
+     '<header><h2>'+e(theme?.draft.title||'待归类')+'</h2>'+(theme?'<button type="button" id="new-collection">新增子版块</button>':'')+'</header>'+
+     '<nav class="choice-pills" aria-label="子版块">'+(theme?navigation(theme.id,'主题标题与简介','data-section-id',r===theme):'')+
+     children.map(c=>navigation(c.id,c.draft.title+' · '+c.draft.photos.length+' 幅','data-section-id',c.id===r?.id)).join('')+'</nav></div>';
  }else r=get(tab);
  const d=r?.draft;let fields='';
  if(d&&tab==='folio')fields='<div class="folio-config"></div>';
- if(d&&tab==='photos')fields='<img id="photo-preview" src="'+media(r.id)+'" alt="编辑预览"><div class="note">'+d.width+' × '+d.height+(d.demo?'　示例照片 / '+e(d.credit):'')+'</div>'+text('title','作品标题',d.title,120,true)+text('location','公开地点',d.location,160)+'<label>拍摄年月<input name="taken" type="month" value="'+e(d.taken||'')+'"></label><p class="note">系列编排中的引用　'+e(photoReferences(r.id,all('collection')))+'</p>'+area('notes','拍摄手记',d.notes,5000)+text('alt','图片描述',d.alt,300)+placementFields(r);
- if(d&&tab==='collections')fields=text('title','系列标题',d.title,100,true)+area('intro','系列简介',d.intro,1500)+'<h2>系列里的作品</h2><div id="ordered"></div><input type="hidden" name="cover" id="cover">';
- if(d&&tab==='layout')fields='<p class="note">选择公开展示的系列，调整作品集筛选与首页轮播的顺序。首页题签可在「首页编排」中单独指定链接。</p><div id="ordered"></div>';
+ if(d&&tab==='photos')fields='<img id="photo-preview" src="'+media(r.id)+'" alt="编辑预览"><div class="note">'+d.width+' × '+d.height+(d.demo?'　示例照片 / '+e(d.credit):'')+'</div>'+text('title','作品标题',d.title,120,true)+text('location','公开地点',d.location,160)+'<label>拍摄年月<input name="taken" type="month" value="'+e(d.taken||'')+'"></label><p class="note">所在子版块　'+e(photoReferences(r.id,all('collection'),sectionPath))+'</p>'+area('notes','拍摄手记',d.notes,5000)+text('alt','图片描述',d.alt,300)+placementFields(r);
+ if(r?.kind==='theme')fields=text('title','主题标题',d.title,32,true)+area('intro','主题简介',d.intro,1500);
+ if(r?.kind==='collection')fields='<label>所属主题<select name="themeId"><option value="">待归类</option>'+themeOrder().map(t=>'<option value="'+e(t.id)+'" '+(d.themeId===t.id?'selected':'')+'>'+e(t.draft.title)+'</option>').join('')+'</select></label>'+text('title','子版块标题',d.title,100,true)+area('intro','子版块简介',d.intro,1500)+'<div class="subhead"><h2>子版块作品</h2><button type="button" id="upload-section">上传到此子版块</button></div><div id="ordered"></div><input type="hidden" name="cover" id="cover">';
+ if(d&&tab==='layout')fields='<p class="note">在这里调整子版块顺序或将其移出公开列表。</p><div id="ordered"></div>';
  if(d&&tab==='site')fields=text('name','网站名称',d.name,60,true)+area('about','摄影师简介',d.about,3000)+text('copyright','版权署名',d.copyright,100,true)+text('contact','授权联系方式',d.contact,160)+text('signature','新上传照片的水印署名',d.signature,60,true);
- const markup=r?'<form id="edit">'+fields+'<div class="actions"><button data-action="draft" type="submit">保存草稿</button><button data-action="publish" type="submit" class="solid">发布到本机</button>'+(['photo','collection'].includes(r.kind)?'<button type="button" id="hide" '+(r.live?'':'hidden')+'>下架「'+e(r.live?.title||d.title)+'」</button>':'')+'</div></form>':'<p>暂无内容。</p>';
+ const markup=r?'<form id="edit">'+fields+'<div class="actions"><button data-action="draft" type="submit">保存草稿</button><button data-action="publish" type="submit" class="solid">提交到预览</button>'+(['photo','collection'].includes(r.kind)?'<button type="button" id="hide" '+(r.live?'':'hidden')+'>下架「'+e(r.live?.title||d.title)+'」</button>':'')+'</div></form>':'<p>暂无内容。</p>';
  if(keepLibrary){reg.querySelector('#edit').outerHTML=markup;showChoices(reg.querySelector('#edit'))}
  else reg.innerHTML=pre+markup;
  if(r?.kind==='photo'){
@@ -159,7 +184,10 @@ function editor(keepLibrary=false){
    heading.innerHTML='<h2>'+e(d.title)+'</h2><button type="button" id="delete-photo" class="delete-control">删除图片</button>';
    $('#edit').prepend(heading);
  }
- if(tab==='folio'&&r)studio=mountFolioEditor($('#edit'),d,model.entries);
+ if(tab==='folio'&&r)studio=mountFolioEditor($('#edit'),d,model.entries,id=>{
+   if(!canLeave())return;
+   activeTheme=selection.collections=id;tab='collections';history.replaceState(null,'','#collections');render();
+ });
  const refreshLibrary=()=>mountPhotoLibrary(reg,all('photo'),all('collection'),r?.id,id=>{
    if(selection.photos!==id){
      if(!canLeave())return false;
@@ -167,7 +195,7 @@ function editor(keepLibrary=false){
    }
    $('#edit')?.scrollIntoView({block:'start'});
    return true;
- });
+ },sectionPath);
  if(tab==='photos'){if(!keepLibrary)refreshLibrary();refreshAfterUpload=refreshLibrary}
  if(studio){
    refreshAfterUpload=studio.refreshAssets;
@@ -177,16 +205,16 @@ function editor(keepLibrary=false){
      studio.appendUploaded(destination.slice(7),photos);r=entry;
    };
  }
- if(r&&['photo','collection','folio'].includes(r.kind)){
+ if(r&&['photo','collection','folio','theme'].includes(r.kind)){
    const link=document.createElement('a');
    link.className='draft-link';link.target='_blank';link.rel='noopener';
-   link.href=previewHome+(r.kind==='folio'?'#/?preview=folio':'#/'+(r.kind==='photo'?'photo':'series')+'/'+encodeURIComponent(r.id)+'?preview='+encodeURIComponent(r.id));
+   link.href=previewHome+(r.kind==='folio'?'#/?preview=folio':'#/'+(r.kind==='photo'?'photo':r.kind==='theme'?'theme':'series')+'/'+encodeURIComponent(r.id)+'?preview='+encodeURIComponent(r.id));
    link.textContent='预览已保存草稿 ↗';$('#edit .actions').append(link);
  }
  if(tab==='folio'&&r){
    const bar=$('#edit .actions');bar.className='actions heading-actions';
    bar.querySelectorAll('[type=submit]').forEach(b=>b.setAttribute('form','edit'));
-   bar.querySelector('[data-action=publish]').textContent='发布首页到本机';
+   bar.querySelector('[data-action=publish]').textContent='提交首页到预览';
    document.querySelector('.page-actions').append(bar);
  }
  listen('#place-button','click',async ev=>{
@@ -196,25 +224,47 @@ function editor(keepLibrary=false){
      return;
    }
    const button=ev.currentTarget;button.disabled=true;
-   try{await savePlacement(get('folio'),slot,[r.id]);say('已将「'+r.draft.title+'」放入首页模块草稿。')}
+   try{
+     if(get(slot)?.kind==='collection'){
+       const result=await api('/api/admin/upload-placement','POST',{destination:slot,photos:[r.id]});
+       cacheEntry(result.entry);
+       if(!hasEdits())render();
+       say('已放入「'+sectionPath(result.entry)+'」。',true);
+     }else{await savePlacement(get('folio'),slot,[r.id]);say('已放入首页模块草稿。',true)}
+   }
    finally{button.disabled=false}
  });
- listen('#choose','change',ev=>{if(!canLeave()){ev.target.value=selection[tab];return}selection[tab]=ev.target.value;render()});
+ for(const button of reg.querySelectorAll('[data-theme-id],[data-section-id]'))button.onclick=()=>{
+   if(!canLeave())return;
+   if(button.hasAttribute('data-theme-id')){activeTheme=button.dataset.themeId;selection.collections=activeTheme}
+   else selection.collections=button.dataset.sectionId;
+   render();
+ };
+ listen('#new-theme','click',async ev=>{
+   if(!canLeave())return;
+   const title=prompt('新主题的名称（最多 32 字）')?.trim();if(!title)return;
+   const button=ev.currentTarget;button.disabled=true;
+   try{
+     const {id}=await api('/api/admin/themes','POST',{title,intro:'',creationId:crypto.randomUUID()});
+     activeTheme=selection.collections=id;await reload('已创建主题，可在「首页编排」选择对应的首页入口。');
+   }finally{button.disabled=false}
+ });
+ listen('#upload-section','click',()=>launchUpload(r.id));
  listen('#new-collection','click',async ev=>{
    if(creatingSeries||ev.detail>1||!canLeave())return;
    const button=ev.currentTarget;
    creatingSeries=true;button.disabled=true;pendingSeriesId||=crypto.randomUUID();
    try{
-     const {id}=await api('/api/admin/collections','POST',{title:'新系列',intro:'',photos:[],cover:'',creationId:pendingSeriesId});
+     const {id}=await api('/api/admin/collections','POST',{title:'新子版块',themeId:activeTheme,intro:'',photos:[],cover:'',creationId:pendingSeriesId});
      selection.collections=id;
-     await reload('已创建系列草稿。');pendingSeriesId='';
+     await reload('已创建子版块草稿。');pendingSeriesId='';
      if(tab==='collections')$('#edit input[name=title]')?.select();
    }finally{creatingSeries=false;button.disabled=false}
  });
  if(!r)return;
  if(!studio)$('#edit').addEventListener('input',ev=>{if(ev.target.name)formDirty=true});
- if(tab==='collections'||tab==='layout'){
-   const isCollection=tab==='collections';editOrder=[...(isCollection?d.photos:d.collections)];
+ if(r.kind==='collection'||tab==='layout'){
+   const isCollection=r.kind==='collection';editOrder=[...(isCollection?d.photos:d.collections)];
    let cover=d.cover;
    const board=$('#ordered');
    function move(from,to,trigger){
@@ -228,14 +278,16 @@ function editor(keepLibrary=false){
      if(isCollection)$('#cover').value=cover;
      const cards=editOrder.map((id,i)=>{
        const item=get(id),src=isCollection?id:item?.draft.cover;
-       return '<article class="order-card" tabindex="0" draggable="true" data-drag="order" data-drop="order" data-key="'+e(id)+'"><div class="order-art">'+(src?'<img loading="lazy" decoding="async" draggable="false" alt="" src="'+media(src)+'">':'')+'<span class="position">'+String(i+1).padStart(2,'0')+'</span></div><strong>'+e(item?.draft.title||'')+'</strong><div class="order-options">'+(isCollection?'<button type="button" data-task="cover" aria-pressed="'+(cover===id)+'">'+(cover===id?'已设封面':'设为封面')+'</button>':'')+'<button type="button" data-task="up" aria-label="前移" '+(!i?'disabled':'')+'>←</button><button type="button" data-task="down" aria-label="后移" '+(i===editOrder.length-1?'disabled':'')+'>→</button><button type="button" data-task="remove" aria-label="移出">×</button></div></article>';
+       return '<article class="order-card" tabindex="0" draggable="true" data-drag="order" data-drop="order" data-key="'+e(id)+'"><div class="order-art">'+(src?'<img loading="lazy" decoding="async" draggable="false" alt="" src="'+media(src)+'">':'')+'<span class="position">'+String(i+1).padStart(2,'0')+'</span></div><strong>'+e(isCollection?(item?.draft.title||''):sectionPath(item))+'</strong><div class="order-options">'+(isCollection?'<button type="button" data-task="cover" aria-pressed="'+(cover===id)+'">'+(cover===id?'已设封面':'设为封面')+'</button>':'')+'<button type="button" data-task="up" aria-label="前移" '+(!i?'disabled':'')+'>←</button><button type="button" data-task="down" aria-label="后移" '+(i===editOrder.length-1?'disabled':'')+'>→</button><button type="button" data-task="remove" aria-label="移出">×</button></div></article>';
      });
      const available=all('collection').filter(c=>!editOrder.includes(c.id));
-     board.innerHTML='<div class="order-grid">'+cards.join('')+'</div>'+(isCollection?'<button type="button" id="pick-series">＋ 选择照片</button>':available.length?'<div class="subhead"><h3>可加入的系列</h3></div><div class="choice-pills">'+available.map(c=>'<button type="button" data-add="'+e(c.id)+'">＋ '+e(c.draft.title)+'</button>').join('')+'</div>':'');
+     board.innerHTML='<div class="order-grid">'+cards.join('')+'</div>'+(isCollection?'<button type="button" id="pick-series">＋ 从作品库选片</button>':available.length?'<div class="subhead"><h3>可加入的子版块</h3></div><div class="choice-pills">'+available.map(c=>'<button type="button" data-add="'+e(c.id)+'">＋ '+e(sectionPath(c))+'</button>').join('')+'</div>':'');
      board.onclick=async ev=>{
        const b=ev.target.closest('button');if(!b)return;
        if(b.dataset.add){formDirty=true;editOrder.push(b.dataset.add);order();return}
-       if(b.id==='pick-series'){const result=await choosePhotos({entries:model.entries,selected:editOrder,multiple:true,includeSamples:true,title:'选择系列照片'});if(result){formDirty=true;editOrder=result;order()}return}
+       if(b.id==='pick-series'){const used=all('collection').filter(c=>c.id!==r.id).flatMap(c=>[...c.draft.photos,...(c.live?.photos||[])]);
+         const added=await choosePhotos({entries:model.entries,exclude:[...used,...editOrder],libraryOnly:true,multiple:true,title:'从作品库添加照片'});
+         if(added?.length){formDirty=true;editOrder=mergeUploadOrder(editOrder,added);order()}return}
        const id=b.closest('[data-key]')?.dataset.key,i=editOrder.indexOf(id);
        if(i<0)return;
        if(b.dataset.task==='up'||b.dataset.task==='down'){move(i,i+(b.dataset.task==='up'?-1:1),b);return}
@@ -255,7 +307,7 @@ function editor(keepLibrary=false){
  const readValue=()=>{
    if(studio)return studio.read();
    const value=Object.fromEntries(new FormData(form));
-   if(tab==='collections')value.photos=[...editOrder];
+   if(r.kind==='collection')value.photos=[...editOrder];
    if(tab==='layout')value.collections=[...editOrder];
    return value;
  };
@@ -270,7 +322,7 @@ function editor(keepLibrary=false){
    formDirty=!matchesPhoto(r.draft,fields);
    publishButton.disabled=saving||published;
    publishButton.dataset.published=String(published);
-   publishButton.textContent=published?'已发布到本机':r.live?'发布修改到本机':'发布到本机';
+   publishButton.textContent=published?'已提交到预览':r.live?'提交修改到预览':'提交到预览';
  }
  if(r.kind==='photo'){
    form.addEventListener('input',updatePhotoAction);
@@ -282,9 +334,9 @@ function editor(keepLibrary=false){
   const v=readValue();
   if(r.kind==='photo'&&action==='publish'&&matchesPhoto(r.live,v))return;
   let publishPhotos=[];
-  if(tab==='folio'&&action==='publish'){
-    const pending=newPhotoRefs(v,r.live).map(get).filter(p=>p?.kind==='photo'&&!p.live);
-    if(pending.length&&!confirm('本次同时发布首页和 '+pending.length+' 张未公开照片：'+pending.map(p=>p.draft.title).join('、')+'。继续发布？'))return;
+  if((tab==='folio'||r.kind==='collection')&&action==='publish'){
+    const pending=(r.kind==='collection'?v.photos:newPhotoRefs(v,r.live)).map(get).filter(p=>p?.kind==='photo'&&!p.live);
+    if(pending.length&&!confirm('本次同时提交当前页面和 '+pending.length+' 张未公开照片：'+pending.map(p=>p.draft.title).join('、')+'。继续发布？'))return;
     publishPhotos=pending.map(p=>({id:p.id,rev:p.rev}));
   }
   saving=true;
@@ -299,7 +351,7 @@ function editor(keepLibrary=false){
     }
     if(!form.isConnected)return;
     r=result.entries.find(entry=>entry.id===r.id);
-    const message={draft:'草稿已保存。',publish:'已发布到本机，可预览或发布到主站。',hide:'已下架。'}[action];
+    const message={draft:'草稿已保存。',publish:'已提交到站点预览。',hide:'已下架。'}[action];
     if(r.kind==='photo'){
       const hide=form.querySelector('#hide');
       hide.hidden=!r.live;hide.textContent='下架「'+(r.live?.title||r.draft.title)+'」';
@@ -309,6 +361,7 @@ function editor(keepLibrary=false){
       return;
     }
     if(JSON.stringify(v)===JSON.stringify(readValue())){
+      if(r.kind==='collection')activeTheme=r.draft.themeId||'';
       render();
       say(message,true);
     }else{

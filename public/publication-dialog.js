@@ -13,8 +13,8 @@ export function openPublication({dirty}) {
   dialog.setAttribute('aria-labelledby','publication-title');
   dialog.innerHTML = '<header><h2 id="publication-title">发布到主站</h2><button type="button" aria-label="关闭" autofocus>×</button></header>'
     + '<a class="publication-host" href="https://lsxbio.com" target="_blank" rel="noopener">lsxbio.com ↗</a>'
-    + '<p>首页、摄影系列和带水印的展示图将一起上线。只同步本机已发布的内容。</p>'
-    + '<p data-count></p><div class="publication-state" role="status" aria-live="polite"></div><p class="publication-note"></p><small></small>'
+    + '<p>首页、摄影系列和带水印的展示图将一起上线。将按当前站点预览和下方选片清单发布。</p>'
+    + '<p data-count></p><ul data-selections></ul><div class="publication-state" role="status" aria-live="polite"></div><p class="publication-note"></p><small></small>'
     + '<footer><button type="button" data-check hidden>重新核验</button><button type="button" class="solid" data-submit disabled>确认发布</button></footer>';
   document.body.append(dialog);
   const info = dialog.querySelector('.publication-state');
@@ -22,7 +22,7 @@ export function openPublication({dirty}) {
   const date = dialog.querySelector('small');
   const submit = dialog.querySelector('[data-submit]');
   const check = dialog.querySelector('[data-check]');
-  let timer, sending = false, watchedRelease, lastRelease, previousRelease;
+  let selectionVersion,timer, sending = false, watchedRelease, lastRelease, previousRelease;
   dialog.querySelector('header button').onclick = () => dialog.close();
   dialog.addEventListener('close', () => {clearTimeout(timer); dialog.remove();}, {once:true});
   dialog.showModal();
@@ -30,9 +30,18 @@ export function openPublication({dirty}) {
   function draw(state) {
     const phaseText=phases[state.phase] || '正在读取发布状态';
     if(info.textContent!==phaseText)info.textContent=phaseText;
+    const pending=dialog.querySelector('[data-selections]');
+    if(state.selection){
+      selectionVersion=state.selection.version;
+      pending.replaceChildren(...state.selection.groups.map(group=>{
+        const li=document.createElement('li');
+        li.textContent=group.title+' · 新增 '+group.photos.length+' 幅：'+group.photos.map(p=>p.title).join('、');
+        return li;
+      }));
+    }
     const counts = state.busy ? state : state.selection;
     if (Number.isInteger(counts?.photos)) {
-      dialog.querySelector('[data-count]').textContent = (state.busy?'本次发布':'本机公开版本') + '　' + counts.photos + ' 张作品 · ' + counts.collections + ' 个系列';
+      dialog.querySelector('[data-count]').textContent = (state.busy?'本次发布':'站点预览') + '　' + counts.photos + ' 张作品 · ' + counts.collections + ' 个系列';
     }
     date.textContent = state.lastConfirmed ? '上次确认上线　' + new Date(state.lastConfirmed).toLocaleString('zh-CN',{hour12:false}) : '';
     let hint = state.error || '';
@@ -54,7 +63,7 @@ export function openPublication({dirty}) {
     submit.disabled = true;
     check.disabled = true;
     try {
-      const state = mode ? await api('/api/admin/publication','POST',{mode}) : await api('/api/admin/publication');
+      const state = mode ? await api('/api/admin/publication','POST',{mode,selectionVersion}) : await api('/api/admin/publication');
       if (!dialog.open) return;
       sending = false;
       // A retried status read can arrive after a lost submission response.
@@ -69,6 +78,7 @@ export function openPublication({dirty}) {
     } catch (error) {
       if (!dialog.open) return;
       info.textContent = '无法读取最新发布状态';
+      if(error.status===409){draw(await api('/api/admin/publication'));note.textContent=error.message;return}
       if (error.status === 401 || error.status === 404) {
         note.textContent = error.status === 401 ? '登录已过期。请刷新页面并重新登录。' : '当前后台进程为旧版本。请打开新版后台或重启服务。';
         return;

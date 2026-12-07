@@ -31,7 +31,7 @@ export function photoLibraryMarkup() {
     <div class="library-filters">
       <label>查找作品<input id="library-search" type="search" placeholder="作品标题或地点"></label>
       <label>发布状态<select id="library-state"><option value="">全部状态</option>${Object.entries(stateLabels).map(([value, label]) => '<option value="'+value+'">'+label+'</option>').join('')}</select></label>
-      <label>所属系列<select id="library-series"></select></label>
+      <label>所属子版块<select id="library-series"></select></label>
     </div>
     <div class="library-summary"><span id="library-count" role="status"></span><button type="button" id="clear-filters">清除筛选</button></div>
     <div class="library-grid" id="library-grid"></div>
@@ -39,7 +39,7 @@ export function photoLibraryMarkup() {
   </section>`;
 }
 
-export function mountPhotoLibrary(host, photos, collections, activeId, onSelect) {
+export function mountPhotoLibrary(host, photos, collections, activeId, onSelect, sectionPath) {
   const search = host.querySelector('#library-search');
   const state = host.querySelector('#library-state');
   const series = host.querySelector('#library-series');
@@ -48,8 +48,8 @@ export function mountPhotoLibrary(host, photos, collections, activeId, onSelect)
   const collectionPhotos = new Map(collections.map(c => [c.id, new Set(c.draft.photos)]));
   const assigned = new Set(collections.flatMap(c => c.draft.photos));
   const labels=collectionLabels(collections);
-  series.innerHTML = '<option value="">全部系列</option><option value="none">未编入系列</option>' +
-    collections.map(c => '<option value="'+esc(c.id)+'">'+esc(labels.get(c.id))+'</option>').join('');
+  series.innerHTML = '<option value="">全部子版块</option><option value="none">未编入子版块</option>' +
+    collections.map(c => '<option value="'+esc(c.id)+'">'+esc(sectionPath?sectionPath(c):labels.get(c.id))+'</option>').join('');
   search.value = filters.query;
   state.value = filters.state;
   series.value = filters.collection;
@@ -93,7 +93,7 @@ export function mountPhotoLibrary(host, photos, collections, activeId, onSelect)
   draw();
 }
 
-export function photoReferences(photoId, collections) {
-  const names = collections.filter(c => c.draft.photos.includes(photoId)).map(c=>c.draft.title);
-  return names.length ? names.join('、') : '尚未编入系列';
+export function photoReferences(photoId, collections, label=c=>c.draft.title) {
+  const names = collections.filter(c => c.draft.photos.includes(photoId)).map(label);
+  return names.length ? names.join('、') : '尚未编入子版块';
 }

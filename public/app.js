@@ -1,3 +1,4 @@
+import {themePage,sectionPage,catalogLink,photoPage} from './theme-pages.js';
 import {mountSeriesFilter} from './series-filter.js';
 import {applyType} from './composition.js';
 import {mountExhibition} from './exhibition.js';
@@ -24,10 +25,10 @@ function works(){
  applyType(view,'inner',data.folio?.textStyles?.inner);
  mountSeriesFilter(view.querySelector('.series-filter'),data.collections,filter,id=>{filter=id;works()});
 }
-function series(id){
+function series(id,page){
  const c=data.collections.find(x=>x.id===id); if(!c)return missing();
  const a=data.ads;const slot=a?.enabled&&(!a.collection||a.collection===id)?'<aside class="local-ad"><small>广告位 · 本地预览</small></aside>':'';
- view.innerHTML='<section class="inner"><a class="back" href="#/">← 摄影系列</a>'+pageHead(c.title,'Collection')+'<p class="lead">'+e(c.intro)+'</p><div class="workgrid">'+(c.photos.map(k=>photoCard(photo(k),c.id)).join('')||'<p>系列中尚未加入作品。</p>')+'</div>'+slot+'</section>';
+ view.innerHTML=sectionPage(c,data,page,pageHead,photoCard,previewId,slot);
 }
 function about(){
  const s=data.site;view.innerHTML='<section class="inner about">'+pageHead('关于','About')+'<h2>'+e(s.name)+'</h2><p class="lead">'+e(s.about)+'</p>'+(s.contact?'<p>作品授权联系　'+e(s.contact)+'</p>':'')+'<p class="credit">内置湖畔底图为生成的示意图。其他底图和样片的署名见来源页及作品详情。<a href="/folio/credits.json" target="_blank" rel="noopener">底图来源</a></p>'+'</section>';
@@ -36,7 +37,7 @@ function missing(){view.innerHTML='<section class="inner"><h1>作品暂未公开
 function detail(id,g,collectionId){
  const p=photo(id);if(!p)return missing();
  const group=data.collections.find(c=>c.id===collectionId&&c.photos.includes(id)) || data.collections.find(c=>c.photos.includes(id));
- const groupUrl=group?pathTo('series',group.id)+(previewId?'?preview='+encodeURIComponent(previewId):''):'#/works';
+ const groupUrl=group?catalogLink('series',group.id,photoPage(group.photos.indexOf(id)),previewId):'#/works';
  const index=group?group.photos.indexOf(id):-1;
  view.innerHTML='<article class="inner detail"><a class="back" href="'+groupUrl+'">← '+e(group?.title||'全部作品')+'</a><div class="detail-heading"><div><h1>'+e(p.title)+'</h1>'+loc(p)+(p.taken?'<time class="taken" datetime="'+e(p.taken)+'">'+e(p.taken.replace('-',' 年 '))+' 月</time>':'')+'</div><button class="outline" id="showHD">'+icon('expand',17)+' 查看高清</button></div><div class="detail-img"><img src="'+media(id,'cover')+'" alt="'+e(p.alt)+'"><div id="stream" class="stream" aria-hidden="true"></div></div><div class="caption"><span>'+e(p.demo?'样片摄影 / '+p.credit:data.site.copyright)+' · '+p.width+' × '+p.height+'</span>'+(p.source?'<a href="'+e(p.source)+'" rel="noopener" target="_blank">样片来源 ↗</a>':'')+'</div>'+(p.notes?'<p class="lead">'+e(p.notes)+'</p>':'')+'<section class="comments"><div class="sectionrow"><h2>作品留言</h2><label><input type="checkbox" id="toggle" checked> 显示弹幕</label></div><div id="messages"></div>'+(p.commentsOpen?'<form id="comment"><label>昵称 <input name="name" maxlength="24" placeholder="访客"></label><label>留言 <input required name="body" maxlength="160" placeholder="写下看这张照片时的感受"></label><button class="solid">提交审核</button></form>':'<p>这张作品暂时关闭留言。</p>')+'<p id="feedback" role="status"></p></section></article>';
  $('#showHD').onclick=()=>{light.querySelector('span').textContent=p.title+'　'+p.width+' × '+p.height;light.querySelector('.lightimage').classList.add('fit');$('#zoom').textContent='原尺寸';$('#zoom').setAttribute('aria-pressed','false');light.querySelector('.lightimage').innerHTML='<img src="'+media(id,'full')+'" alt="'+e(p.alt)+'">';light.showModal()};
@@ -60,14 +61,14 @@ async function route(){
  const [path,query='']=location.hash.slice(1).split('?');
  const [name,id]=path.replace(/^\//,'').split('/');
  const params=new URLSearchParams(query);
- previewId=['photo','series'].includes(name)?params.get('preview')||'':!name&&params.get('preview')==='folio'?'folio':'';
+ previewId=['photo','series','theme'].includes(name)?params.get('preview')||'':!name&&params.get('preview')==='folio'?'folio':'';
  document.body.classList.toggle('is-home',!name);
  if(light.open)light.close();
  try{const fresh=await api(previewId?'/api/admin/preview?id='+encodeURIComponent(previewId):'/api/catalog');if(g!==generation)return;data=fresh;
  $('#brand').textContent=data.site.name;$('.footer-brand').textContent=data.site.name;$('#copyright').textContent='© '+new Date().getFullYear()+' '+data.site.copyright;
  document.querySelectorAll('[data-nav]').forEach(n=>n.classList.toggle('active',n.dataset.nav===(name==='about'?'about':name?'works':'home')));
- document.title=(name==='photo'?photo(id)?.title:name==='series'?data.collections.find(c=>c.id===id)?.title:name==='about'?'关于':'自然风光摄影')+' · '+data.site.name;
- if(name==='photo')detail(id,g,params.get('series'));else if(name==='works')works();else if(name==='series')series(id);else if(name==='about')about();else if(!name)mountExhibition(view,data,workUrl);else missing();
+ document.title=(name==='photo'?photo(id)?.title:name==='theme'?data.themes.find(t=>t.id===id)?.title:name==='series'?data.collections.find(c=>c.id===id)?.title:name==='about'?'关于':'自然风光摄影')+' · '+data.site.name;
+ if(name==='photo')detail(id,g,params.get('series'));else if(name==='works')works();else if(name==='series')series(id,params.get('page'));else if(name==='theme'){const theme=data.themes.find(t=>t.id===id);if(theme)view.innerHTML=themePage(theme,data,pageHead,previewId);else missing()}else if(name==='about')about();else if(!name)mountExhibition(view,data,workUrl);else missing();
  if(g===generation){
    if(name&&name!=='works')applyType(view,'inner',data.folio?.textStyles?.inner);
    if(previewId){const banner=document.createElement('aside');banner.className='preview-label';banner.textContent='站主预览 · 已保存的草稿';view.prepend(banner)}

@@ -13,7 +13,7 @@ async function uploadPhoto(file,key=crypto.randomUUID()){
  if(!response.ok)throw Object.assign(Error(body.error||'上传失败，请重试。'),{status:response.status});
  return body.entry;
 }
-async function choosePhotos({entries,selected=[],exclude=[],multiple=false,limit=Infinity,house={},includeSamples=false,title='选择照片'}){
+async function choosePhotos({entries,selected=[],exclude=[],multiple=false,limit=Infinity,house={},libraryOnly=false,includeSamples=false,title='选择照片'}){
  const excluded=new Set(exclude);
  const picked=new Set(selected.filter(Boolean));
  const dlg=document.createElement('dialog');
@@ -24,7 +24,7 @@ async function choosePhotos({entries,selected=[],exclude=[],multiple=false,limit
  <footer><span class="picked-count"></span><button type="button" data-cancel>取消</button><button type="button" class="solid" data-done>使用所选照片</button></footer>`;
  document.body.append(dlg);
  const grid=dlg.querySelector('.picker-grid'),search=dlg.querySelector('[type=search]'),status=dlg.querySelector('[role=status]');
- let busy=false,accepted=false;
+ let busy=false;
  function draw(){
    const q=search.value.trim().toLowerCase();
    const list=entries.filter(p=>p.kind==='photo'&&!excluded.has(p.id)&&(includeSamples||!p.draft.demo)).map(p=>({id:p.id,title:p.draft.title,src:media(p.id),state:p.draft.demo?'样片':p.live?'':'草稿'})).reverse();
@@ -38,7 +38,7 @@ async function choosePhotos({entries,selected=[],exclude=[],multiple=false,limit
  }
  function busyState(flag){busy=flag;dlg.querySelectorAll('footer button,[data-cancel],input[type=file]').forEach(b=>b.disabled=flag);grid.inert=flag}
  async function upload(files){
-   if(busy||!files.length)return;
+   if(libraryOnly||busy||!files.length)return;
    if(!multiple&&files.length>1){status.textContent='此位置放一张照片，请选择一个文件。';return}
    if(files.length>limit-picked.size){status.textContent='此模块最多 500 张，本次还能添加 '+Math.max(0,limit-picked.size)+' 张。';return}
    busyState(true);const errors=[];let count=0;
@@ -69,8 +69,15 @@ async function choosePhotos({entries,selected=[],exclude=[],multiple=false,limit
  dlg.ondragleave=ev=>{if(!dlg.contains(ev.relatedTarget))dlg.classList.remove('is-dropping')};
  dlg.ondrop=ev=>{ev.preventDefault();dlg.classList.remove('is-dropping');upload([...ev.dataTransfer.files])};
  dlg.oncancel=ev=>{if(busy)ev.preventDefault()};
- dlg.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>dlg.close());
- dlg.querySelector('[data-done]').onclick=()=>{accepted=true;dlg.close()};
- const done=new Promise(resolve=>dlg.onclose=()=>{dlg.remove();resolve(accepted?[...picked]:null)});
+ let resolveChoice;
+ const done=new Promise(resolve=>{resolveChoice=resolve});
+ function finish(value){
+   if(!dlg.open)return;
+   dlg.close();dlg.remove();resolveChoice(value);
+ }
+ dlg.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>finish(null));
+ dlg.querySelector('[data-done]').onclick=()=>finish([...picked]);
+ dlg.onclose=()=>{dlg.remove();resolveChoice(null)};
+ if(libraryOnly){dlg.querySelector('.upload-trigger').remove();dlg.ondragover=ev=>ev.preventDefault();dlg.ondrop=ev=>ev.preventDefault()}
  draw();dlg.showModal();return done;
 }

@@ -142,3 +142,10 @@ small,.note{color:var(--muted)}small{font-size:11px}.note{font-size:12px}.note:e
 .remote-login .login input{display:block;width:100%;min-height:44px;font-size:16px}
 .remote-login input[name="code"]{font-variant-numeric:tabular-nums;letter-spacing:.25em}
 .remote-login .login-back{margin-top:14px}
+
+.theme-manager{display:grid;gap:.85rem;margin-bottom:1.5rem}
+.theme-manager header{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.theme-manager h2{margin:0;font-size:1.05rem}
+.theme-manager nav{display:flex;flex-wrap:wrap;gap:.5rem}
+.theme-manager nav button[aria-pressed=true]{background:#e5c88f;color:#242120;border-color:#e5c88f}
+.publication-dialog [data-selections]{max-height:22vh;overflow:auto;padding-inline-start:1.25rem}

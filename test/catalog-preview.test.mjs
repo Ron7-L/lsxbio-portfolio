@@ -21,14 +21,15 @@ test('private previews use only the selected draft and never change the public c
 
     const before = store.catalog();
     const series = store.catalog(store.get('series'));
-    assert.deepEqual(series.collections[0].photos, collection.photos);
+    assert.deepEqual(series.collections.find(c=>c.id==='series').photos, collection.photos);
     assert.equal(series.photos.find(p=>p.id==='mountain').title,'已发布山景');
     assert.equal(series.photos.find(p=>p.id==='river').title,'待发布河流');
     const single = store.catalog(store.get('mountain'));
     assert.equal(single.photos.find(p=>p.id==='mountain').title,'修改后的山景');
     assert.equal(single.photos.some(p=>p.id==='river'),false);
     assert.deepEqual(store.catalog(), before);
-    assert.equal(before.collections.length,0);
+    assert.ok(!before.collections.some(c=>c.id==='series'));
+    assert.deepEqual(before.collections.map(c=>c.title),['云南风光','太行山风光']);
     assert.equal(before.photos.length,1);
     const folio = structuredClone(before.folio);
     folio.title = '山间的清晨';

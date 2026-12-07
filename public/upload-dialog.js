@@ -1,7 +1,7 @@
 import {showChoices} from './dashboard-controls.js';
 import {uploadPhoto} from './media-picker.js';
 
-export function openUpload({destinations,onPhoto,place,canView,onDone}){
+export function openUpload({destinations,initialDestination='',onPhoto,place,canView,onDone}){
   const dialog=document.createElement('dialog');
   dialog.className='picker-dialog upload-dialog';
   dialog.setAttribute('aria-labelledby','upload-title');
@@ -17,10 +17,11 @@ export function openUpload({destinations,onPhoto,place,canView,onDone}){
     <footer><button type="button" data-view hidden>查看作品</button><button type="submit" class="solid" disabled>开始上传</button></footer></form>`;
   document.body.append(dialog);
   const form=dialog.querySelector('form'),input=form.elements.files,drop=form.querySelector('.drop-zone');
+  form.elements.destination.value=initialDestination;
   const list=form.querySelector('ol'),status=form.querySelector('[role=status]'),submit=form.querySelector('[type=submit]');
   const close=dialog.querySelector('[data-close]'),view=form.querySelector('[data-view]');
   const login=form.querySelector('[data-login]');
-  let items=[],busy=false,started=false,viewId='',placementError='';
+  let placementNote='',items=[],busy=false,started=false,viewId='',placementError='';
   const successful=()=>items.filter(item=>item.photo);
   const preventLeave=ev=>{ev.preventDefault();ev.returnValue=''};
   function select(files){
@@ -65,7 +66,8 @@ export function openUpload({destinations,onPhoto,place,canView,onDone}){
       const pending=successful().filter(item=>!item.placed);
       if(destination&&pending.length){
         try{
-          await place(destination,successful().map(item=>item.photo.id));
+          const result=await place(destination,successful().map(item=>item.photo.id));
+          placementNote=result?.pendingPreview?'已选入子版块，点击「发布到主站」可核对新增作品。':destination.startsWith('module:')?'已加入首页草稿，请在「首页编排」提交到预览。':'已加入子版块草稿，请在「主题与子版块」提交到预览。';
           for(const item of pending){item.placed=true;item.state.textContent='已归入草稿'}
         }catch(error){if(error.status===401)login.hidden=false;placementError=error instanceof TypeError?'连接中断，请重试。':error.message}
       }
@@ -73,7 +75,7 @@ export function openUpload({destinations,onPhoto,place,canView,onDone}){
       busy=false;close.disabled=view.disabled=false;dialog.removeAttribute('aria-busy');window.removeEventListener('beforeunload',preventLeave);
       const done=successful().length,failed=items.length-done;
       status.textContent='已入库 '+done+' 张'+(failed?'，'+failed+' 张上传失败':'')+'。'+
-        (placementError?'照片仍在作品库，归入目标失败。'+placementError:destination&&done?'已归入所选位置的草稿。':'');
+        (placementError?'照片仍在作品库，归入目标失败。'+placementError:destination&&done?placementNote:'');
       view.hidden=!done;submit.hidden=!failed&&!placementError;submit.disabled=submit.hidden;
       submit.textContent=failed?'重试失败项':'重试归入';
       (submit.hidden?view:submit).focus({preventScroll:true});
