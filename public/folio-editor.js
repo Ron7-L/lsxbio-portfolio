@@ -31,6 +31,7 @@ function mountFolioEditor(form,value,entries,openTheme){
  <section class="asset-tray"><header><div><h2>照片素材</h2><small>将作品拖入轮播位、内容卡片或照片模块</small></div><button type="button" data-op="tray" aria-expanded="false">展开作品库</button></header><div class="asset-body" hidden><input type="search" aria-label="筛选照片素材" placeholder="搜索作品名称"><div class="asset-grid"></div></div></section></div>
  <aside class="inspector"><div class="inspector-heading"><div><small>模块设置</small><h2 class="inspector-name"></h2></div><span class="edit-state" role="status">草稿</span></div><div class="segmented inspector-tabs"><button type="button" data-pane="content">内容</button><button type="button" data-pane="type">文字样式</button></div><div class="inspector-body"></div></aside></div><p class="board-feedback" role="status"></p>`;
  const preview=studioPreview(el.querySelector('.proof'),entries,(selectedRole,index)=>{
+   if(isCards()&&selectedRole==='title')return focusSeriesName(active);
    tab='type';scope=index===undefined?'module':'card';if(index!==undefined)cardIndex=Number(index);
    role=selectedRole;inspector();body.scrollTop=0;
    if(active==='hero')updatePreview();
@@ -100,7 +101,8 @@ function mountFolioEditor(form,value,entries,openTheme){
    }).join('');
  }
  function select(id,pane){
-   active=id;lastActive=id;cardIndex=0;role=id==='hero'?'subtitle':'title';scope='module';tab=pane||(id==='inner'?'type':'content');moduleList();inspector();body.scrollTop=0;updatePreview();
+   if(id!==active||pane!=='type')cardIndex=0;
+   active=id;lastActive=id;role=id==='hero'?'subtitle':'title';scope='module';tab=pane||(id==='inner'?'type':'content');moduleList();inspector();body.scrollTop=0;updatePreview();
  }
  function field(key,label,val,max,area=false,placeholder=''){
    return `<label>${label}${area?`<textarea data-field="${key}" maxlength="${max}">${e(val)}</textarea>`:`<input data-field="${key}" maxlength="${max}" value="${e(val)}" placeholder="${e(placeholder)}">`}</label>`;
@@ -145,7 +147,7 @@ function mountFolioEditor(form,value,entries,openTheme){
    return `<label class="series-name">系列名称<input data-field="${key}" value="${e(f[key])}" maxlength="20" placeholder="请输入系列名称" required></label>`;
  }
  function focusSeriesName(id){
-   select(id);
+   select(id,'type');
    const input=body.querySelector('.series-name input');
    if(stacked.matches)el.querySelector('.inspector').scrollIntoView({block:'start'});
    input.focus();input.select();
@@ -174,7 +176,7 @@ function mountFolioEditor(form,value,entries,openTheme){
  }
  function content(){
    if(active==='hero')return heroFields();
-   return (isCards()?seriesNameField():'')+toggle('module','在首页显示',!f.hiddenModules.includes(active))+(isCards()?cardFields():galleryFields(module()));
+   return toggle('module','在首页显示',!f.hiddenModules.includes(active))+(isCards()?cardFields():galleryFields(module()));
  }
  function typeState(){
    const roles=roleMap[active]||roleMap.gallery;
