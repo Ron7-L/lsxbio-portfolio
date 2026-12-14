@@ -16,7 +16,7 @@ function chapterHead(mark,title,caption,translation) {
     <span class="colophon"><span class="chapter-label">${e(caption)}</span><small>${e(translation)}</small></span></header>`;
 }
 
-export function mountExhibition(view,data,workUrl,onlyModule,previewSection) {
+export function mountExhibition(view,data,workUrl,onlyModule,editor) {
   const {folio:f,photos,collections}=data;
   const available=new Set(photos.map(p=>p.id));
   const preview=location.hash.includes('preview=folio')?'folio':'';
@@ -35,19 +35,13 @@ export function mountExhibition(view,data,workUrl,onlyModule,previewSection) {
       <div class="panel-writing"><h3 style="--characters:${Array.from(title).length}">${e(title)}</h3><p>${e(card.caption)}</p></div>
       <span class="panel-open" aria-hidden="true">${icon('out',17)}</span></a>`;
   }
-  function study(card,i) {
-    const title=themes.get(card.target)?.title||card.title;
-    return `<a class="study" data-card="${i}" aria-label="${e(title)}" href="${themeLink(card.target)}">
-      <div class="study-photo"><img loading="lazy" alt="" src="${photoUrl(card.image,available,backgrounds[i+1])}">
-        <span class="study-symbol"><span class="study-mark">${e(card.mark)}</span><small>${e(card.english)}</small></span>
-        <span class="study-name">${e(title)}</span></div>
-      <p>${e(card.caption)}</p></a>`;
-  }
-  const plates=wants('plates')&&f.plates.map((c,i)=>c.visible?panel(c,i):'').join('');
-  const studies=wants('details')&&f.details.map((c,i)=>c.visible?study(c,i):'').join('');
   const sections=new Map();
-  if(plates)sections.set('plates',chapterHead(f.plateMark,f.plateTitle,f.plateLabel??'摄影系列',f.plateEnglish??'PHOTOGRAPHIC SERIES')+'<div class="ink-panels">'+plates+'</div>');
-  if(studies)sections.set('details',chapterHead(f.detailMark,f.detailTitle,f.detailLabel??'影像选页',f.detailEnglish??'SELECTED STUDIES')+'<div class="studies">'+studies+'</div>');
+  for(const [id,prefix] of [['plates','plate'],['details','detail']]){
+    if(!wants(id))continue;
+    const cards=f[id].map((c,i)=>c.visible?panel(c,i):'').join('');
+    const heading=chapterHead(f[prefix+'Mark'],f[prefix+'Title'],f[prefix+'Label']??'摄影系列',f[prefix+'English']??'PHOTOGRAPHIC SERIES');
+    if(cards)sections.set(id,heading+'<div class="ink-panels">'+cards+'</div>');
+  }
   const byId=new Map(photos.map(p=>[p.id,p]));
   for(const m of f.modules||[]){
     if(!wants(m.id))continue;
@@ -55,10 +49,10 @@ export function mountExhibition(view,data,workUrl,onlyModule,previewSection) {
     const pictures=items.map(p=>`<a class="gallery-item" href="${workLink(p)}" aria-label="${e(p.title)}"><img src="${media(p.id,m.layout==='wide'?'cover':'thumb')}" alt="${e(p.alt)}" loading="lazy"><h3>${e(p.title)}</h3>${p.notes?'<p>'+e(p.notes)+'</p>':''}</a>`).join('');
     sections.set(m.id,`<div class="gallery-section"><h2 class="gallery-title">${e(m.title)}</h2>${m.intro?'<p class="gallery-intro">'+e(m.intro)+'</p>':''}<div class="gallery-photos ${m.layout==='wide'?'wide':''}">${pictures}</div></div>`);
   }
-  const names={plates:'摄影系列',details:'影像选页',...Object.fromEntries((f.modules||[]).map(m=>[m.id,m.title]))};
+  const names={plates:f.plateTitle,details:f.detailTitle,...Object.fromEntries((f.modules||[]).map(m=>[m.id,m.title]))};
   const slides=carouselSlides(f,photos,collections);
   const captions=sectionCaptions(f,collections);
-  const start=previewSection?Math.max(0,slides.findIndex(s=>s.series?.id===previewSection)):0;
+  const start=editor?.photoId?Math.max(0,slides.findIndex(s=>s.photo.id===editor.photoId)):0;
   const first=slides[start]?.photo;
   const hero=wants('hero')?`<section class="opening" data-module="hero" aria-label="开篇影像" ${slides.length>1?'aria-roledescription="轮播"':''} style="--focus:${Number(f.focus)}%">
       <div class="opening-frames">${first?`<img class="opening-img hero-img" fetchpriority="high" alt="${e(first.alt)}" src="${media(first.id,'cover')}">`:''}</div>
@@ -90,6 +84,7 @@ export function mountExhibition(view,data,workUrl,onlyModule,previewSection) {
     opening.querySelector('.above-title').textContent=banner.eyebrow;
     opening.querySelector('.below-title').textContent=banner.subtitle;
     opening.querySelector('.opening-foot p').textContent=banner.inscription;
+    editor?.onSlide(slide);
     if(slides.length>1)opening.querySelector('.folio-pager span').textContent=num(index+1)+' / '+num(slides.length);
     seriesEntry.hidden=!group;
     if(group){
@@ -102,7 +97,7 @@ export function mountExhibition(view,data,workUrl,onlyModule,previewSection) {
   }
   showBanner(start);
   let index=start, displayed=start, revision=0;
-  let timer, touch, paused=false;
+  let timer, touch, paused=Boolean(editor?.editing);
   const doc=opening.ownerDocument;
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
   function schedule(){
@@ -141,7 +136,13 @@ export function mountExhibition(view,data,workUrl,onlyModule,previewSection) {
   opening.querySelectorAll('[data-slide]').forEach(b=>b.onclick=()=>turn(Number(b.dataset.slide)));
   if(slides.length>1){
     const playback=opening.querySelector('[data-playback]');
-    opening.setAttribute('aria-live','off');
+    opening.setAttribute('aria-live',paused?'polite':'off');
+    if(paused){
+      playback.disabled=true;
+      playback.dataset.paused='';
+      playback.title='编辑文字时暂停轮播';
+      playback.setAttribute('aria-label',playback.title);
+    }
     playback.onclick=()=>{
       paused=!paused;
       playback.toggleAttribute('data-paused',paused);

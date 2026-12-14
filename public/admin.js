@@ -146,7 +146,7 @@ function placementFields(photo){
  const f=get('folio')?.draft;if(!f)return '';
  const hero=photo.draft.demo||f.removedModules?.includes('hero')?'':'<optgroup label="首页轮播"><option value="hero:append">追加到轮播末尾</option>'+studioCarousel(f,model.entries).rows.filter(r=>r.photo).map((r,i)=>r.automatic?'':'<option value="hero:'+r.selectionIndex+'">更换'+(i===0?'首图':'第 '+(i+1)+' 张')+'</option>').join('')+'</optgroup>';
  const sections=photo.draft.demo?'':sectionOptions(photo.id);
- const cards=['plates','details'].filter(group=>!f.removedModules?.includes(group)).map(group=>'<optgroup label="'+(group==='plates'?'竖排系列':'影像选页')+'">'+f[group].map((c,i)=>'<option value="'+group+':'+i+'">'+e(get(c.target)?.draft.title||c.title)+'</option>').join('')+'</optgroup>').join('');
+ const cards=['plates','details'].filter(group=>!f.removedModules?.includes(group)).map(group=>'<optgroup label="竖排系列 · '+e(group==='plates'?f.plateTitle:f.detailTitle)+'">'+f[group].map((c,i)=>'<option value="'+group+':'+i+'">'+e(get(c.target)?.draft.title||c.title)+'</option>').join('')+'</optgroup>').join('');
  return '<div class="photo-placement"><label>作品展示位置<select id="photo-place"><option value="">选择位置</option>'+sections+galleryDestinations()+hero+cards+'</select></label><button type="button" id="place-button">放入所选位置</button></div>';
 }
 function editor(keepLibrary=false){

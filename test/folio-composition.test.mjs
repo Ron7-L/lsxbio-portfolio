@@ -4,8 +4,8 @@ import {initialFolio,cleanFolio} from '../lib/folio.mjs';
 import * as local from '../public/carousel.js';
 import * as packaged from '../cloudflare/assets/carousel.js';
 import catalog from '../cloudflare/assets/data/catalog.json' with {type:'json'};
-import {studioCatalog,studioCarousel,appendToCarousel} from '../public/studio-preview.js';
-import {orderedModules,photoRefs,newPhotoRefs} from '../public/composition.js';
+import {studioCatalog,studioCarousel,appendToCarousel,heroTextContext} from '../public/studio-preview.js';
+import {orderedModules,photoRefs,newPhotoRefs,roleMap} from '../public/composition.js';
 
 const {heroSelection,setHeroSelection,replaceHeroPhoto,carouselSlides}=local;
 const str=(x,max,required=false)=>{assert.equal(typeof x,'string');assert(x.length<=max);if(required)assert(x.trim());return x.trim()};
@@ -16,6 +16,45 @@ test('saving a legacy cover drops the removed link style and preserves the serie
  f.textStyles={hero:{enter:{visible:true},series:{visible:false}}};
  assert.deepEqual(clean(f).textStyles.hero,{series:{visible:false}});
 });
+test('vertical groups share text controls while keeping their own titles, styles and legacy lettering',()=>{
+ const f=initialFolio();
+ f.textStyles={plates:{cardTitle:{desktop:47}},details:{symbol:{mobile:25},cardTitle:{desktop:33}}};
+ f.details[2].textStyles={translation:{font:'kai'},caption:{visible:false}};
+ const saved=clean(f);
+ assert.deepEqual(roleMap.plates,roleMap.details);
+ assert.deepEqual(saved.textStyles,f.textStyles);
+ assert.deepEqual(saved.details,f.details);
+ assert.deepEqual([saved.plateTitle,saved.detailTitle],[f.plateTitle,f.detailTitle]);
+});
+
+test('the text inspector follows the displayed photo, distinguishes inherited text from empty and isolates sections',()=>{
+ const f=initialFolio();
+ setHeroSelection(f,['a','b','c','d']);
+ f.sectionCaptions={mountain:{subtitle:'山水'},birds:{subtitle:'飞羽'}};
+ const entries=[
+   {kind:'layout',live:{collections:['mountain','birds']}},
+   {kind:'collection',id:'mountain',live:{title:'山景',photos:['a']}},
+   {kind:'collection',id:'birds',live:{title:'鸟类',photos:['b','c']}},
+   ...['a','b','c','d'].map(id=>({id,kind:'photo',live:{title:id,demo:false}}))
+ ];
+ const inspect=id=>heroTextContext(f,entries,id);
+ const c=inspect('c');
+ assert.equal(c.section,'birds');
+ assert.equal(c.banner.inscription,'c');
+ assert.equal(c.groups.size,3);
+ assert.equal(c.groups.get('birds').count,2);
+ assert.equal(c.groups.get('mountain').count,1);
+ c.copy.subtitle='同枝';
+ c.copy.inscription='';
+ assert.equal(inspect('b').banner.subtitle,'同枝');
+ assert.equal(inspect('c').banner.inscription,'');
+ assert.equal(inspect('a').banner.subtitle,'山水');
+ assert.equal(inspect('d').copy,null);
+ assert.equal(inspect('d').banner.title,'d');
+ assert.equal(inspect('missing').slide.id,'a');
+ assert.equal(heroTextContext(f,[],'').copy,f);
+});
+
 test('new galleries preserve exact typography and photo order, including old folios without galleries',()=>{
  const f=clean(fixture());assert.deepEqual(f.modules,fixture().modules);assert.deepEqual(f.textStyles,fixture().textStyles);assert.deepEqual(orderedModules(f),['plates','details','m-snow']);
  assert(photoRefs(f).includes('draft-photo'));f.hiddenModules=['m-snow'];assert(!photoRefs(f).includes('draft-photo'));assert.deepEqual(clean(initialFolio()).modules,[]);

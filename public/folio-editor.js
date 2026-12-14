@@ -2,12 +2,12 @@ import {esc as e,media} from './shared.js';
 import {fonts,roleMap,orderedModules,photoRefs,mergeUploadOrder,MAX_GALLERIES,MAX_GALLERY_PHOTOS} from './composition.js';
 import {choosePhotos} from './media-picker.js';
 import {showChoices,bindCardDrag,moveCard,animateReorder} from './dashboard-controls.js';
-import {heroSelection,replaceHeroPhoto,setCarouselOrder,sectionCaptions} from './carousel.js';
-import {studioPreview,studioCarousel,appendToCarousel} from './studio-preview.js';
+import {heroSelection,replaceHeroPhoto,setCarouselOrder} from './carousel.js';
+import {studioPreview,studioCarousel,appendToCarousel,heroTextContext} from './studio-preview.js';
 export {mountFolioEditor};
 
 const house={lakeside:'湖畔暮色',garden:'园林',court:'庭院',water:'山湖',wood:'林间'};
-const coreNames={hero:'首页轮播',plates:'竖排系列',details:'影像选页',inner:'内页文字'};
+const coreNames={hero:'首页轮播',inner:'内页文字'};
 let lastActive='hero';
 function mountFolioEditor(form,value,entries,openTheme){
  const f=structuredClone(value);
@@ -18,20 +18,23 @@ function mountFolioEditor(form,value,entries,openTheme){
  let active=lastActive==='inner'||availableModules().includes(lastActive)?lastActive:availableModules()[0]||'inner';
  let tab=active==='inner'?'type':'content',cardIndex=0,role='title',scope='module',dirty=false,drawTicket=0,armedAsset='';
  const row=id=>entries.find(p=>p.id===id), module=()=>f.modules.find(m=>m.id===active);
- const name=id=>coreNames[id]||f.modules.find(m=>m.id===id)?.title||'新模块';
+ const name=id=>id==='plates'?f.plateTitle||'竖排系列 1':id==='details'?f.detailTitle||'竖排系列 2':coreNames[id]||f.modules.find(m=>m.id===id)?.title||'新模块';
  const liveFolio=row('folio')?.live;
- let captionSection='',previewSection='';
+ let heroPhoto='',textContext;
  const liveRefs=new Set(liveFolio?photoRefs(liveFolio):[]);
  const image=id=>id?(Object.hasOwn(house,id)?'/folio/'+id+'.jpg':media(id)):null;
  const thumbnail=(id,alt='')=>image(id)?`<img draggable="false" decoding="async" loading="lazy" src="${image(id)}" alt="${e(alt)}">`:'<span class="empty-pic" aria-hidden="true">＋</span>';
  const button=(op,label,extra='')=>`<button type="button" data-op="${op}" ${extra}>${label}</button>`;
- el.innerHTML=`<div class="studio-grid"><div class="studio-canvas"><section class="proof"><header><div class="preview-title"><span class="live-dot"></span><h2>实时预览</h2></div><div class="segmented" aria-label="预览尺寸"><button type="button" data-device="desktop" aria-pressed="true">桌面</button><button type="button" data-device="mobile" aria-pressed="false">手机</button></div></header><div class="proof-mat"><div class="proof-window"><iframe title="模块实时预览"></iframe></div></div><footer><span class="preview-caption"></span><small>点选文字可调整样式</small></footer></section>
+ el.innerHTML=`<div class="studio-grid"><div class="studio-canvas"><section class="proof"><header><div class="preview-title"><span class="live-dot"></span><h2>实时预览</h2></div><div class="segmented" aria-label="预览尺寸"><button type="button" data-device="desktop" aria-pressed="true">桌面</button><button type="button" data-device="mobile" aria-pressed="false">手机</button></div></header><div class="proof-mat"><div class="proof-window"><iframe title="模块实时预览"></iframe></div></div><footer><span class="preview-caption"></span><small>点选预览文字即可编辑</small></footer></section>
  <section class="module-list"><header><div><h2>页面模块</h2><small>拖动卡片调整展示顺序</small><small class="module-usage"></small></div><div><button type="button" data-module-id="inner">内页文字</button> ${button('new','＋ 新建照片模块')}</div></header><div class="module-rows"></div></section>
  <section class="asset-tray"><header><div><h2>照片素材</h2><small>将作品拖入轮播位、内容卡片或照片模块</small></div><button type="button" data-op="tray" aria-expanded="false">展开作品库</button></header><div class="asset-body" hidden><input type="search" aria-label="筛选照片素材" placeholder="搜索作品名称"><div class="asset-grid"></div></div></section></div>
  <aside class="inspector"><div class="inspector-heading"><div><small>模块设置</small><h2 class="inspector-name"></h2></div><span class="edit-state" role="status">草稿</span></div><div class="segmented inspector-tabs"><button type="button" data-pane="content">内容</button><button type="button" data-pane="type">文字样式</button></div><div class="inspector-body"></div></aside></div><p class="board-feedback" role="status"></p>`;
  const preview=studioPreview(el.querySelector('.proof'),entries,(selectedRole,index)=>{
    tab='type';scope=index===undefined?'module':'card';if(index!==undefined)cardIndex=Number(index);
-   role=selectedRole;inspector();el.querySelector('[data-role]')?.closest('.choice-field')?.querySelector('button[aria-pressed=true]')?.focus({preventScroll:true});
+   role=selectedRole;inspector();body.scrollTop=0;
+   if(active==='hero')updatePreview();
+   if(stacked.matches)el.querySelector('.inspector').scrollIntoView({block:'start'});
+   el.querySelector('[data-role]')?.closest('.choice-field')?.querySelector('button[aria-pressed=true]')?.focus({preventScroll:true});
  });
  const body=el.querySelector('.inspector-body');
  const deleteButton=document.createElement('button');
@@ -56,7 +59,19 @@ function mountFolioEditor(form,value,entries,openTheme){
    if(!previewVisible||drawTicket)return;
    drawTicket=requestAnimationFrame(()=>{
      drawTicket=0;
-     if(previewVisible&&previewDirty){previewDirty=false;preview.render(f,active,previewSection)}
+     if(previewVisible&&previewDirty){
+       previewDirty=false;
+       const editor=active==='hero'?{
+         photoId:heroPhoto,editing:tab==='type',
+         onSlide(slide){
+           const next=slide?.photo.id||'';
+           if(heroPhoto===next)return;
+           heroPhoto=next;
+           if(active==='hero'&&tab==='type')inspector();
+         }
+       }:undefined;
+       preview.render(f,active,editor);
+     }
    });
  }
  const visibility=new IntersectionObserver(([entry])=>{
@@ -78,12 +93,12 @@ function mountFolioEditor(form,value,entries,openTheme){
    el.querySelector('.module-rows').innerHTML=availableModules().map((id,pos)=>{
      const m=f.modules.find(m=>m.id===id),i=f.moduleOrder.indexOf(id);
      const src=id==='hero'?studioCarousel(f,entries).rows.find(r=>r.photo)?.id:m?m.photos[0]:f[id].find(c=>c.visible)?.image;
-     const meta=id==='hero'?'固定首屏':m?m.photos.length+' 张照片':f[id].filter(c=>c.visible).length+' 张卡片';
+     const meta=id==='hero'?'固定首屏':m?m.photos.length+' 张照片':'竖排系列 · '+f[id].filter(c=>c.visible).length+' 张';
      return `<article class="module-row" data-row="${e(id)}" data-key="${e(id)}" data-drop="module" ${i>=0?'draggable="true" data-drag="module"':''}><button type="button" class="module-select" data-module-id="${e(id)}" aria-pressed="${active===id}"><span class="module-thumb">${thumbnail(src)}<i class="position">${String(pos+1).padStart(2,'0')}</i></span><strong>${e(name(id))}</strong><small>${f.hiddenModules.includes(id)?'已隐藏 · ':''}${meta}</small></button>${i>=0?'<div class="module-sort">'+button('up','←','aria-label="前移模块" '+(i===0?'disabled':''))+button('down','→','aria-label="后移模块" '+(i===f.moduleOrder.length-1?'disabled':''))+'</div>':''}</article>`;
    }).join('');
  }
  function select(id,pane){
-   active=id;lastActive=id;cardIndex=0;role='title';scope='module';tab=pane||(id==='inner'?'type':'content');moduleList();inspector();updatePreview();
+   active=id;lastActive=id;cardIndex=0;role=id==='hero'?'subtitle':'title';scope='module';tab=pane||(id==='inner'?'type':'content');moduleList();inspector();body.scrollTop=0;updatePreview();
  }
  function field(key,label,val,max,area=false,placeholder=''){
    return `<label>${label}${area?`<textarea data-field="${key}" maxlength="${max}">${e(val)}</textarea>`:`<input data-field="${key}" maxlength="${max}" value="${e(val)}" placeholder="${e(placeholder)}">`}</label>`;
@@ -104,22 +119,10 @@ function mountFolioEditor(form,value,entries,openTheme){
  }
  let playlist=[];
  function heroFields(){
-   const {rows:slots,collections}=studioCarousel(f,entries);
+   const {rows:slots}=studioCarousel(f,entries);
    playlist=slots;
    const slides=slots.filter(s=>s.photo);
-   const groups=new Map(slides.filter(s=>s.series).map(s=>[s.series.id,s.series]));
    const groupLabel=c=>c.title+' · '+c.photos.length+' 幅';
-   if(!groups.has(captionSection))captionSection=groups.keys().next().value||'';
-   if(!groups.has(previewSection))previewSection='';
-   if(groups.size)f.sectionCaptions??=sectionCaptions(f,collections);
-   const copy=captionSection?f.sectionCaptions[captionSection]||{}:f;
-   const prefix=captionSection?'caption.':'';
-   const autoTitle='自动显示当前作品名';
-   const captionFields=groups.size||!slides.length?`
-     ${groups.size?`<label>子版块配文<select data-caption-section>${options([...groups].map(([id,c])=>[id,groupLabel(c)]),captionSection)}</select></label>`:field('title','无封面时的标题',f.title,32)}
-     ${field(prefix+'eyebrow','眉题',copy.eyebrow,40,false,copy.eyebrow===undefined?'摄影作品':'')}
-     ${field(prefix+'subtitle','副标题',copy.subtitle,60,false,copy.subtitle===undefined?autoTitle:'')}
-     ${field(prefix+'inscription','底部题记',copy.inscription,30,false,copy.inscription===undefined&&copy.subtitle?autoTitle:'')}`:'';
    // Keep unavailable selections editable without giving them a playback number.
    let position=0;
    const rows=slots.map(({id,photo,series,automatic,selectionIndex},i)=>{
@@ -133,18 +136,16 @@ function mountFolioEditor(form,value,entries,openTheme){
      <div class="slots">${rows}</div>
      ${!slides.length?'<p class="note">添加照片可指定首图和播放顺序。</p>':''}
      <label>上下裁切中心 <output>${f.focus}%</output><input type="range" data-focus min="0" max="100" value="${f.focus}"></label>
-     <h3>首屏文字</h3>
-     <p class="note">主标题和作品数跟随照片所属的子版块。可在「主题与子版块」中改名。未分组照片仅显示作品名。</p>
-     ${captionFields}`;
+     ${button('hero-text','编辑首屏文字与样式 <span aria-hidden="true">→</span>','class="hero-text-link"')}`;
  }
  function cardFields(){
    const detail=active==='details',prefix=detail?'detail':'plate',cards=f[active],card=cards[cardIndex];
    const others=new Set([...f.plates,...f.details].filter(c=>c!==card).map(c=>c.target));
    const targets=entries.filter(p=>p.kind==='theme').map(p=>[p.id,p.live.title+(others.has(p.id)?' · 互换入口':'')]);
-   return `<details class="section-copy"><summary>分节标题与题字</summary>${field(prefix+'Title','分节标题',f[prefix+'Title'],20)}${field(prefix+'Mark','题字',f[prefix+'Mark'],2)}${field(prefix+'Label','栏目小字',f[prefix+'Label']??(detail?'影像选页':'摄影系列'),32)}${field(prefix+'English','英文小字',f[prefix+'English']??(detail?'SELECTED STUDIES':'PHOTOGRAPHIC SERIES'),60)}</details>
+   return `<details class="section-copy"><summary>分节标题与题字</summary>${field(prefix+'Title','分节标题',f[prefix+'Title'],20)}${field(prefix+'Mark','题字',f[prefix+'Mark'],2)}${field(prefix+'Label','栏目小字',f[prefix+'Label']??'摄影系列',32)}${field(prefix+'English','英文小字',f[prefix+'English']??'PHOTOGRAPHIC SERIES',60)}</details>
    <div class="subhead"><h3>编辑卡片</h3><div>${button('card-up','←',`aria-label="卡片向前" ${cardIndex===0?'disabled':''}`)}${button('card-down','→',`aria-label="卡片向后" ${cardIndex===cards.length-1?'disabled':''}`)}</div></div><div class="card-strip">${cards.map((c,i)=>`<button type="button" draggable="true" data-drag="card" data-drop="card" data-key="${i}" data-card-select="${i}" aria-label="${e(row(c.target)?.live?.title||c.title)}" aria-pressed="${i===cardIndex}">${thumbnail(c.image)}</button>`).join('')}</div>
    ${toggle('card','显示这张卡片',card.visible)}${photoSlot('card',card.image,'卡片配图')}${field('card.caption','卡片题注',card.caption,52)}
-   ${detail?field('card.mark','卡片题字',card.mark,2)+field('card.english','卡片英文',card.english,20):''}<label>首页入口对应主题<select data-field="card.target">${options(targets,card.target)}</select></label>${button('manage-theme','管理此主题的子版块')}`;
+   <label>首页入口对应主题<select data-field="card.target">${options(targets,card.target)}</select></label>${button('manage-theme','管理此主题的子版块')}`;
  }
  function content(){
    if(active==='hero')return heroFields();
@@ -153,21 +154,50 @@ function mountFolioEditor(form,value,entries,openTheme){
  function typeState(){
    const roles=roleMap[active]||roleMap.gallery;
    const card=scope==='card'&&isCards()?f[active][cardIndex]:null;
-   const choices=Object.entries(roles).filter(([k])=>!card||['cardTitle','caption','symbol','translation'].includes(k));
+   const choices=Object.entries(roles).filter(([k])=>!card||['cardTitle','caption'].includes(k));
    if(!choices.some(([k])=>k===role))role=choices[0][0];
    return {choices,owner:card,style:(card?card.textStyles:f.textStyles[active])?.[role]||{}};
+ }
+ function heroTextFields(roles){
+   textContext=heroTextContext(f,entries,heroPhoto);
+   const {groups,section,slide,copy,banner}=textContext;
+   heroPhoto=slide?.id||'';
+   const part=roleMap.hero[role][0];
+   const picker=groups.size?`<label>子版块<select data-caption-section>${options([...groups].map(([id,g])=>[id,g.label]),section||heroPhoto)}</select></label>`:'';
+   let content;
+   if(role==='series'||(slide&&role==='title')||!copy){
+     const value=role==='series'?(section?'浏览全组 · '+banner.count+' 幅':'无系列入口'):banner[role];
+     const hint=section?(role==='series'?'作品数随子版块更新。':'在「主题与子版块」中修改名称。'):slide?'未分组作品只显示作品名。':'选用已分组的照片后显示。';
+     content=`<div class="hero-auto-copy"><strong>${e(value||'未显示')}</strong><p class="note">${hint}</p></div>`;
+   }else{
+     const key=(section?'caption.':'')+role;
+     const label=(section?slide.series.title+' · ':'')+part;
+     const placeholder=copy[role]===undefined&&banner[role]?'默认显示「'+banner[role]+'」':'';
+     content=field(key,label,copy[role],{title:32,eyebrow:40,subtitle:60,inscription:30}[role],false,placeholder);
+     if(section)content+='<div class="hero-copy-scope"><small>仅用于本子版块的 '+groups.get(section).count+' 张轮播图</small>'+
+       button('default-copy','恢复默认文案','class="quiet default-copy"'+(copy[role]===undefined?' hidden':''))+'</div>';
+   }
+   return `<div class="hero-copy-editor">${picker}<label>文字位置<select data-role>${roles}</select></label>${content}</div>
+     <div class="hero-style-head"><h3>${part}样式</h3><small>应用于全部轮播图</small></div>`;
  }
  function typography(){
    const {choices,style:s}=typeState();
    const numeric=(k,label)=>`<label>${label}<span class="unit-input"><input type="number" min="8" max="160" step="1" placeholder="自动" data-type="${k}" value="${s[k]??''}"><small>px</small></span></label>`;
-   return `${isCards()?`<label>应用范围<select data-scope>${options([['module','整个模块'],['card','当前卡片 · '+f[active][cardIndex].title]],scope)}</select></label>`:''}<label>要调整的文字<select data-role>${options(choices.map(([k,[name]])=>[k,name]),role)}</select></label>
-   ${toggle('text','显示这处文字',s.visible!==false)}<label>字体<select data-type="font">${options(Object.entries(fonts).map(([k,[n]])=>[k,n]),s.font||'default')}</select></label>
+   const roles=options(choices.map(([k,[name]])=>[k,name]),role);
+   const card=isCards()?f[active][cardIndex]:null;
+   const top=active==='hero'?heroTextFields(roles):`${card?`<label>应用范围<select data-scope>${options([['module','整个模块'],['card','当前卡片 · '+(row(card.target)?.live?.title||card.title)]],scope)}</select></label>`:''}<label>要调整的文字<select data-role>${roles}</select></label>`;
+   return `${top}
+   ${toggle('text',active==='hero'?'显示'+roleMap.hero[role][0]:'显示这处文字',s.visible!==false)}<label>字体<select data-type="font">${options(Object.entries(fonts).map(([k,[n]])=>[k,n]),s.font||'default')}</select></label>
    <div class="type-sizes">${numeric('desktop','桌面字号')}${numeric('mobile','手机字号')}</div>
    <div class="color-line"><label>文字颜色<input type="color" data-type="color" value="${s.color||'#e4c794'}"></label>${button('auto-color',s.color?'恢复原色':'沿用原色')}</div>${button('reset-type','恢复这处文字的默认设置','class="quiet"')}`;
  }
  function inspector(){
    deleteButton.hidden=active==='inner';
    el.querySelector('.inspector-name').textContent=name(active);
+   el.querySelector('.inspector-heading small').textContent=isCards()?'竖排系列':'模块设置';
+   el.querySelector('.proof footer small').textContent=active==='hero'?'点选预览文字即可编辑':'点选文字可调整样式';
+   el.querySelector('[data-pane=content]').textContent=active==='hero'?'选片与裁切':'内容';
+   el.querySelector('[data-pane=type]').textContent=active==='hero'?'文字与样式':'文字样式';
    el.querySelectorAll('[data-pane]').forEach(b=>{b.disabled=active==='inner'&&b.dataset.pane==='content';b.setAttribute('aria-pressed',b.dataset.pane===tab)});
    body.innerHTML=tab==='type'?typography():content();showChoices(body);
  }
@@ -178,13 +208,12 @@ function mountFolioEditor(form,value,entries,openTheme){
  }
  function assignField(key,val){
    if(key.startsWith('caption.')){
-     previewSection=captionSection;
-     const copy=f.sectionCaptions[captionSection]??={};
+     const {section,captions}=textContext;
+     f.sectionCaptions??=captions;
+     const copy=f.sectionCaptions[section]??={};
      copy[key.slice(8)]=val;
      body.querySelector('[data-field="'+key+'"]').placeholder='';
-     if(key==='caption.subtitle'&&copy.inscription===undefined){
-       body.querySelector('[data-field="caption.inscription"]').placeholder=val?'自动显示当前作品名':'';
-     }
+     body.querySelector('[data-op=default-copy]').hidden=false;
    }else if(key==='card.target'){
      const current=f[active][cardIndex];
      const previous=[...f.plates,...f.details].find(c=>c!==current&&c.target===val);
@@ -193,10 +222,10 @@ function mountFolioEditor(form,value,entries,openTheme){
    }else if(key.startsWith('card.'))f[active][cardIndex][key.slice(5)]=val;
    else (module()||f)[key]=val;
  }
- function refresh(){previewSection='';moduleList();inspector();change()}
+ function refresh(){if(tab==='content'&&active==='hero')heroPhoto='';moduleList();inspector();change()}
  body.oninput=ev=>{
    const input=ev.target,k=input.dataset.field,t=input.dataset.type;
-   if(k){assignField(k,input.value);if(k==='title'&&module()){moduleList();el.querySelector('.inspector-name').textContent=name(active)}change()}
+   if(k){assignField(k,input.value);if((k==='title'&&module())||k==='plateTitle'||k==='detailTitle'){moduleList();el.querySelector('.inspector-name').textContent=name(active)}change()}
    else if(input.matches('[data-focus]')){f.focus=Number(input.value);body.querySelector('output').textContent=f.focus+'%';change()}
    else if(t){
      if(!input.validity.valid)return;
@@ -207,7 +236,7 @@ function mountFolioEditor(form,value,entries,openTheme){
  };
  body.onchange=ev=>{
    const b=ev.target,key=b.dataset.switch;
-   if(b.matches('[data-caption-section]')){previewSection=captionSection=b.value;inspector();updatePreview();return}
+   if(b.matches('[data-caption-section]')){heroPhoto=textContext.groups.get(b.value).photoId;inspector();updatePreview();return}
    if(b.dataset.field==='card.target'){refresh();return}
    if(b.matches('[data-role]')){role=b.value;inspector();return}
    if(b.matches('[data-scope]')){scope=b.value;inspector();return}
@@ -228,7 +257,7 @@ function mountFolioEditor(form,value,entries,openTheme){
    if(b.dataset.drag==='asset'){
      arm(armedAsset===b.dataset.key?'':b.dataset.key);
      if(armedAsset&&stacked.matches){
-       if(active==='inner'){if(availableModules().length)select(availableModules()[0])}else{tab='content';inspector()}
+       if(active==='inner'){if(availableModules().length)select(availableModules()[0])}else{tab='content';inspector();if(active==='hero')updatePreview()}
        el.querySelector('.inspector').scrollIntoView({block:'start'});
      }
      return;
@@ -239,7 +268,17 @@ function mountFolioEditor(form,value,entries,openTheme){
      if(stacked.matches)el.querySelector('.inspector').scrollIntoView({block:'start'});
      return;
    }
-   if(b.dataset.pane){tab=b.dataset.pane;inspector();return}
+   if(b.dataset.pane||b.dataset.op==='hero-text'){
+     tab=b.dataset.pane||'type';inspector();body.scrollTop=0;
+     if(active==='hero')updatePreview();
+     if(b.dataset.op==='hero-text'&&stacked.matches)el.querySelector('.inspector').scrollIntoView({block:'start'});
+     return;
+   }
+   if(b.dataset.op==='default-copy'){
+     f.sectionCaptions??=textContext.captions;
+     delete f.sectionCaptions[textContext.section][role];
+     inspector();change();return;
+   }
    if(b.hasAttribute('data-card-select')){cardIndex=Number(b.dataset.cardSelect);inspector();return}
    const pick=b.dataset.pick,op=b.dataset.op,m=module();
    if(op==='manage-theme'){openTheme(f[active][cardIndex].target);return}

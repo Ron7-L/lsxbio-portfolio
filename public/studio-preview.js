@@ -1,7 +1,7 @@
 import {mountExhibition} from './exhibition.js';
 import {esc as e,media} from './shared.js';
 import {applyType,roleMap,newPhotoRefs} from './composition.js';
-import {carouselRows,setCarouselOrder} from './carousel.js';
+import {carouselRows,setCarouselOrder,bannerFor,sectionCaptions} from './carousel.js';
 export {studioPreview};
 
 export function studioCatalog(folio,entries,active='hero'){
@@ -20,6 +20,23 @@ export function studioCatalog(folio,entries,active='hero'){
 export function studioCarousel(folio,entries){
   const {photos,collections}=studioCatalog(folio,entries);
   return {rows:carouselRows(folio,photos,collections),collections};
+}
+
+// Use the actual photo even when several slides share the same section copy.
+export function heroTextContext(folio,entries,photoId){
+  const {rows,collections}=studioCarousel(folio,entries);
+  const slides=rows.filter(r=>r.photo);
+  const slide=slides.find(s=>s.id===photoId)||slides[0];
+  const groups=new Map();
+  for(const {series,id,photo} of slides){
+    const key=series?.id||id;
+    if(!groups.has(key))groups.set(key,{photoId:id,label:series?.title||'未分组 · '+photo.title,count:0});
+    groups.get(key).count++;
+  }
+  const captions=sectionCaptions(folio,collections);
+  const section=slide?.series?.id;
+  const copy=section?captions[section]||{}:slide?null:folio;
+  return {groups,slide,section,captions,copy,banner:bannerFor(slide,folio,captions)};
 }
 
 export function appendToCarousel(folio,entries,ids){
@@ -64,7 +81,7 @@ function studioPreview(host,entries,onText){
    host.querySelectorAll('[data-device]').forEach(x=>x.setAttribute('aria-pressed',x===b));
    scheduleResize();
  });
- function render(folio,active,previewSection){
+ function render(folio,active,editor){
    unmountExhibition?.();
    unmountExhibition=undefined;
    const {folio:inspectedFolio,photos,collections,themes}=studioCatalog(folio,entries,active);
@@ -75,7 +92,7 @@ function studioPreview(host,entries,onText){
      art.innerHTML=`<section class="inner"><div class="sectiontitle"><h1>${e(c?.title||'作品集')}</h1><span>Collection</span></div><p class="lead">${e(c?.intro||'')}</p>${p?`<article class="workcard"><img style="width:100%;max-height:280px;object-fit:cover" alt="" src="${media(p.id,'cover')}"><h3>${e(p.title)}</h3><p class="photo-caption">${e(p.notes)}</p></article><div class="detail-heading"><div><span class="place">${e(p.location||'拍摄地点')}</span><time class="taken">${e(p.taken||'拍摄年月')}</time></div></div>`:''}</section>`;
      applyType(art,'inner',folio.textStyles.inner);
    }else{
-     unmountExhibition=mountExhibition(art,{folio:inspectedFolio,photos,collections,themes},id=>'#/photo/'+id,active,previewSection);
+     unmountExhibition=mountExhibition(art,{folio:inspectedFolio,photos,collections,themes},id=>'#/photo/'+id,active,editor);
      if(!art.querySelector('[data-module]'))art.innerHTML='<p style="padding:32px;color:#ddd">此模块中的卡片均已隐藏</p>';
    }
    for(const [role,[,selector]] of Object.entries(roleMap[active]||roleMap.gallery)){
