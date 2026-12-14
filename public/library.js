@@ -1,4 +1,5 @@
 import {esc, media} from './shared.js';
+import {heroSelection} from './carousel.js';
 
 const pageSize = 12;
 const filters = {query: '', state: '', collection: '', page: 0};
@@ -142,9 +143,12 @@ export function mountPhotoLibrary(host, photos, collections, activeId, onSelect,
     }
     grid.innerHTML = slice.map(entry => {
       const p=entry.draft;
-      return `<button type="button" class="library-card" data-photo="${esc(entry.id)}" data-publication="${publicationState(entry)}" aria-pressed="${entry.id===activeId}">
+      return `<div class="library-item"><button type="button" class="library-card" data-photo="${esc(entry.id)}" data-publication="${publicationState(entry)}" aria-pressed="${entry.id===activeId}">
         <img src="${media(entry.id)}" alt="" decoding="async" loading="lazy">
-        <span>${esc(p.title)}</span><small>${photoStateLabel(entry)}</small></button>`;
+        <span>${esc(p.title)}</span><small>${photoStateLabel(entry)}</small></button>
+        <button type="button" class="library-delete" data-delete-photo="${esc(entry.id)}" title="删除图片" aria-label="删除图片「${esc(p.title)}」" aria-haspopup="dialog">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/></svg>
+        </button></div>`;
     }).join('') || '<p class="note">没有匹配的作品。</p>';
     pager.innerHTML = pages < 2 ? '' : '<button type="button" data-step="-1" '+(!filters.page?'disabled':'')+'>上一页</button><span>'+(filters.page+1)+' / '+pages+'</span><button type="button" data-step="1" '+(filters.page+1===pages?'disabled':'')+'>下一页</button>';
   }
@@ -167,4 +171,69 @@ export function mountPhotoLibrary(host, photos, collections, activeId, onSelect,
 export function photoReferences(photoId, collections, label=c=>c.draft.title) {
   const names = collections.filter(c => c.draft.photos.includes(photoId)).map(label);
   return names.length ? names.join('、') : '尚未编入子版块';
+}
+
+// Deletion also clears references from submitted versions and hidden homepage modules.
+export function deletionImpact(id,entries){
+  const notes=new Set();
+  for(const row of entries){
+    if(row.kind!=='collection'&&row.kind!=='folio')continue;
+    for(const value of [row.draft,row.live]){
+      if(!value)continue;
+      if(row.kind==='collection'){
+        if(value.photos.includes(id))notes.add('从子版块「'+value.title+'」移出');
+        if(value.cover===id)notes.add('「'+value.title+'」将改用剩余首张作品作封面，无作品时留空');
+        continue;
+      }
+      if(heroSelection(value).includes(id))notes.add('从首页轮播选片中移出');
+      for(const card of [...value.plates,...value.details]){
+        if(card.image===id)notes.add('隐藏首页卡片「'+card.title+'」');
+      }
+      for(const module of value.modules||[]){
+        if(module.photos.includes(id))notes.add('从首页模块「'+module.title+'」移出');
+      }
+    }
+  }
+  return [...notes];
+}
+
+export function confirmPhotoAction(photo,action){
+  const deleting=action.kind==='delete';
+  const dialog=document.createElement('dialog');
+  dialog.className='name-dialog photo-confirm';
+  dialog.setAttribute('aria-labelledby','photo-action-title');
+  dialog.setAttribute('aria-describedby','photo-action-detail');
+  const effects=deleting?deletionImpact(photo.id,action.entries):[];
+  const explanation=deleting
+    ?'工作室保存的原片、浏览图和相关留言都会永久删除。主站在下次发布后更新。'
+    :'只调整「'+action.section+'」的选片，作品库保留原片。'+(action.nextCover||'');
+  dialog.innerHTML=`<header><h2 id="photo-action-title">${deleting?'从作品库删除？':'移出当前子版块？'}</h2>
+      ${deleting?'<small>第 1 步，共 2 步</small>':''}</header>
+    <div class="photo-target"><img alt="" src="${media(photo.id)}"><strong>${esc(photo.draft.title)}</strong></div>
+    <div id="photo-action-detail">
+      <p>${esc(explanation)}</p>
+      ${effects.length?'<ul>'+effects.map(note=>'<li>'+esc(note)+'</li>').join('')+'</ul>':''}
+    </div>
+    <footer><button type="button" data-cancel autofocus>取消</button>
+      <button type="button" data-next class="${deleting?'delete-control':'solid'}">${deleting?'继续删除':'确认移出'}</button></footer>`;
+  document.body.append(dialog);
+  return new Promise(resolve=>{
+    dialog.onclose=()=>{dialog.remove();resolve(dialog.returnValue==='confirmed')};
+    dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();
+    const next=dialog.querySelector('[data-next]');
+    next.onclick=()=>{
+      if(!deleting){dialog.close('confirmed');return}
+      dialog.querySelector('h2').textContent='永久删除原片？';
+      dialog.querySelector('small').textContent='第 2 步，共 2 步';
+      const detail=dialog.querySelector('#photo-action-detail');
+      detail.innerHTML='<p>删除后，工作室无法恢复这张照片和相关留言。</p><label><input type="checkbox">我已核对照片，确认删除原片</label>';
+      const check=detail.querySelector('input');
+      next.textContent='永久删除原片';
+      next.disabled=true;
+      check.onchange=()=>{next.disabled=!check.checked};
+      next.onclick=()=>{if(check.checked)dialog.close('confirmed')};
+      check.focus();
+    };
+    dialog.showModal();
+  });
 }

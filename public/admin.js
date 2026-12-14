@@ -9,7 +9,7 @@ import {homeCard,themeManager,sectionFields,mountSectionTools} from './section-m
 import {mountArrangement} from './section-controls.js';
 import {mountFolioEditor} from './folio-editor.js';
 import {api,esc as e,media,icon} from './shared.js';
-import {mountPhotoLibrary,revealPhoto,photoLibraryMarkup,filterLibraryBySection,mountSectionLibrary} from './library.js';
+import {confirmPhotoAction,mountPhotoLibrary,revealPhoto,photoLibraryMarkup,filterLibraryBySection,mountSectionLibrary} from './library.js';
 const $=q=>document.querySelector(q),root=$('#dashboard');
 const remoteAdmin=location.hostname==='admin.lsxbio.com';
 const previewHome=remoteAdmin?'/preview':'/';
@@ -205,7 +205,7 @@ function editor(keepLibrary=false,pending){
  if(r?.kind==='photo'){
    const heading=document.createElement('div');
    heading.className='photo-editor-heading';
-   heading.innerHTML='<h2>'+e(d.title)+'</h2><button type="button" id="delete-photo" class="delete-control">删除图片</button>';
+   heading.innerHTML='<h2>'+e(d.title)+'</h2><button type="button" id="delete-photo" class="delete-control" aria-haspopup="dialog">删除图片</button>';
    $('#edit').prepend(heading);
  }
  if(tab==='folio'&&r){
@@ -356,7 +356,7 @@ function editor(keepLibrary=false,pending){
      if(board.hidden)return;
      const cards=editOrder.map((id,i)=>{
        const item=get(id);
-       return '<article class="order-card" tabindex="0" draggable="true" data-drag="order" data-drop="order" data-key="'+e(id)+'"><div class="order-art"><img loading="lazy" decoding="async" draggable="false" alt="" src="'+media(id)+'"><span class="position">'+String(i+1).padStart(2,'0')+'</span></div><strong>'+e(item?.draft.title||'')+'</strong><div class="order-options"><button type="button" data-task="cover" aria-pressed="'+(cover===id)+'">'+(cover===id?'已设封面':'设为封面')+'</button><button type="button" data-task="up" aria-label="前移" '+(!i?'disabled':'')+'>←</button><button type="button" data-task="down" aria-label="后移" '+(i===editOrder.length-1?'disabled':'')+'>→</button><button type="button" data-task="remove" aria-label="移出">×</button></div></article>';
+       return '<article class="order-card" tabindex="0" draggable="true" data-drag="order" data-drop="order" data-key="'+e(id)+'"><div class="order-art"><img loading="lazy" decoding="async" draggable="false" alt="" src="'+media(id)+'"><span class="position">'+String(i+1).padStart(2,'0')+'</span></div><strong>'+e(item?.draft.title||'')+'</strong><div class="order-options"><button type="button" data-task="cover" aria-pressed="'+(cover===id)+'">'+(cover===id?'已设封面':'设为封面')+'</button><button type="button" data-task="up" aria-label="前移" '+(!i?'disabled':'')+'>←</button><button type="button" data-task="down" aria-label="后移" '+(i===editOrder.length-1?'disabled':'')+'>→</button><button type="button" data-task="detach" aria-label="将「'+e(item?.draft.title||'')+'」移出本版块" aria-haspopup="dialog" title="移出本版块，保留原片">移出</button></div></article>';
      });
      board.innerHTML='<div class="order-grid">'+cards.join('')+'</div>'+(cards.length?'':'<p class="note">还没有作品。可从作品库选片，或直接上传照片。</p>');
      board.onclick=async ev=>{
@@ -364,10 +364,20 @@ function editor(keepLibrary=false,pending){
        const id=b.closest('[data-key]')?.dataset.key,i=editOrder.indexOf(id);
        if(i<0)return;
        if(b.dataset.task==='up'||b.dataset.task==='down'){move(i,i+(b.dataset.task==='up'?-1:1),b);return}
-       formDirty=true;
-       if(b.dataset.task==='remove')editOrder.splice(i,1);
-       if(b.dataset.task==='cover')cover=id;
-       order();
+       if(b.dataset.task==='detach'){
+         const photo=get(id);
+         if(saving||photo?.kind!=='photo')return;
+         const next=editOrder.find(key=>key!==id);
+         const confirmed=await confirmPhotoAction(photo,{
+           kind:'detach',section:form.elements.namedItem('title').value.trim()||r.draft.title,
+           nextCover:cover!==id?'':next?'封面将改为「'+get(next).draft.title+'」。':'移出后，本版块将没有作品和封面。'
+         });
+         if(!confirmed||!board.isConnected||editOrder[i]!==id||saving)return;
+         editOrder.splice(i,1);
+       }else if(b.dataset.task==='cover')cover=id;
+       order();updateSectionDirty();
+       const cards=board.querySelectorAll('.order-card');
+       (cards[Math.min(i,cards.length-1)]||pick).focus({preventScroll:true});
      };
    }order();
    syncPlacement=(result,destination,photos)=>{
@@ -463,14 +473,25 @@ function editor(keepLibrary=false,pending){
     if(form.isConnected)updatePhotoAction();
   }
  };
- listen('#delete-photo','click',async()=>{
-   if(saving||!confirm('永久删除「'+r.draft.title+'」？工作室保存的原片、浏览图和留言都会删除，系列和首页将移除该照片。此操作无法撤销。'))return;
+ if(tab==='photos'&&r.kind==='photo')reg.onclick=async ev=>{
+   const button=ev.target.closest('#delete-photo,[data-delete-photo]');
+   if(!button||saving||tab!=='photos')return;
+   const photo=get(button.dataset.deletePhoto||r.id);
+   if(photo?.kind!=='photo')return;
+   if(formDirty&&photo.id!==r.id){
+     say('「'+r.draft.title+'」还有未保存的修改，请先保存草稿。');
+     $('#status').scrollIntoView({block:'center'});return;
+   }
+   const confirmed=await confirmPhotoAction(photo,{kind:'delete',entries:model.entries});
+   if(!confirmed||!form.isConnected||tab!=='photos'||saving)return;
    saving=true;root.inert=true;
    try{
-     await api('/api/admin/entries/'+encodeURIComponent(r.id),'DELETE',{rev:r.rev});
-     await reload('已删除「'+r.draft.title+'」。发布到主站后，访客将看到更新。');
-   }finally{saving=false;root.inert=false}
- });
+     await api('/api/admin/entries/'+encodeURIComponent(photo.id),'DELETE',{rev:photo.rev});
+     await reload('已删除「'+photo.draft.title+'」。发布到主站后，访客将看到更新。');
+   }catch(error){say(error.message)}
+   finally{saving=false;root.inert=false}
+   $('#status')?.scrollIntoView({block:'nearest'});
+ };
  listen('#edit','submit',async ev=>{ev.preventDefault();await save(ev.submitter?.dataset.action||'draft')});listen('#hide','click',()=>save('hide'));
 }
 let messageFilter='all',messagePage=1;

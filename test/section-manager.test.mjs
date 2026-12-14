@@ -1,13 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {homeCard,linkedNames,sectionsFor,themeManager,sectionFields} from '../public/section-manager.js';
-import {sectionLibraryRows} from '../public/library.js';
+import {sectionLibraryRows,deletionImpact} from '../public/library.js';
 import {studioCatalog} from '../public/studio-preview.js';
 import {initialFolio} from '../lib/folio.mjs';
 import {arrangeSections,includeSection,sectionPlan} from '../public/section-order.js';
 import {carouselRows} from '../public/carousel.js';
 
 const entry=(kind,id,draft,live=draft)=>({kind,id,draft,live});
+test('photo deletion shows only matching locations across drafts, submitted versions and hidden modules',()=>{
+  const draft=initialFolio(),live=initialFolio();
+  draft.heroImage='target';
+  draft.modules=[{id:'m',title:'选片',photos:['target']}];
+  draft.hiddenModules=['m'];
+  live.plates[0]={...live.plates[0],image:'target',title:'测试入口'};
+  const child={title:'测试子版块',photos:['target','other'],cover:'target'};
+  const entries=[entry('collection','c',child),entry('folio','folio',draft,live),
+    entry('collection','old',{title:'草稿',photos:[]},{title:'已提交',photos:['target']})];
+  const before=structuredClone(entries);
+  const notes=deletionImpact('target',entries);
+  assert.equal(notes.length,6);
+  for(const text of ['测试子版块','封面','轮播','选片」','测试入口','已提交']){
+    assert.ok(notes.some(note=>note.includes(text)),text);
+  }
+  assert.deepEqual(deletionImpact('unrelated',entries),[]);
+  assert.deepEqual(entries,before);
+});
+
 test('cards, the section manager and the studio follow IDs, including duplicate names and multiple children',()=>{
   const f=initialFolio();
   f.plates.forEach((c,i)=>c.target='t'+i);
