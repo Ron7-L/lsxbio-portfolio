@@ -92,7 +92,9 @@ function mountFolioEditor(form,value,entries,openTheme){
    const photo=row(id);
    const unavailable=photo&&!photo.live&&liveRefs.has(id);
    const notice=unavailable?'<small>已下架，如需展示请先发布作品</small>':'';
-   return `<button type="button" class="slot" data-drop="slot" data-key="${key}" data-pick="${key}" aria-label="选择${e(label)}">${thumbnail(id)}<span><small>${e(label)}</small><strong>${e(photo?.draft.title||house[id]||'选择照片')}</strong>${notice}</span><i aria-hidden="true">›</i></button>`;
+   const content=`${thumbnail(id)}<span><small>${e(label)}</small><strong>${e(photo?.draft.title||house[id]||'选择照片')}</strong>${notice}</span>`;
+   if(key===null)return `<div class="slot">${content}</div>`;
+   return `<button type="button" class="slot" data-drop="slot" data-key="${key}" data-pick="${key}" aria-label="选择${e(label)}">${content}<i aria-hidden="true">›</i></button>`;
  }
  function options(items,chosen){return items.map(([k,v])=>`<option value="${e(k)}" ${k===chosen?'selected':''}>${e(v)}</option>`).join('')}
  function toggle(key,label,on){return `<label class="switch-line"><span>${label}</span><input type="checkbox" role="switch" data-switch="${key}" ${on?'checked':''}></label>`}
@@ -104,7 +106,7 @@ function mountFolioEditor(form,value,entries,openTheme){
    const selected=heroSelection(f);
    const {photos,collections}=studioCatalog(f,entries);
    const slides=carouselSlides(f,photos,collections);
-   const byPhoto=new Map(slides.map(s=>[s.photo.id,s]));
+   const byPhoto=new Map(slides.map((s,index)=>[s.photo.id,{...s,index}]));
    const groups=new Map(slides.filter(s=>s.series).map(s=>[s.series.id,s.series]));
    const groupLabel=c=>c.title+' · '+c.photos.length+' 幅';
    if(!groups.has(captionSection))captionSection=groups.keys().next().value||'';
@@ -118,18 +120,17 @@ function mountFolioEditor(form,value,entries,openTheme){
      ${field(prefix+'eyebrow','眉题',copy.eyebrow,40,false,copy.eyebrow===undefined?'摄影作品':'')}
      ${field(prefix+'subtitle','副标题',copy.subtitle,60,false,copy.subtitle===undefined?autoTitle:'')}
      ${field(prefix+'inscription','底部题记',copy.inscription,30,false,copy.inscription===undefined&&copy.subtitle?autoTitle:'')}`:'';
-   const covers=slides.filter(item=>item.automatic);
-   const rows=selected.map((id,i)=>{
+   // Keep unavailable selections editable without giving them a playback number.
+   const ids=[...selected,...slides.filter(s=>s.automatic).map(s=>s.photo.id)];
+   const rows=ids.map((id,i)=>{
      const slide=byPhoto.get(id);
-     const label=(i===0?'首图':'第 '+(i+1)+' 张')+(slide?' · '+(slide.series?groupLabel(slide.series):'未分组'):'');
-     return `<div class="hero-slot" draggable="true" data-drag="hero" data-drop="hero" data-key="${i}">${photoSlot('hero:'+i,id,label)}<div class="slot-sort">${button('hero-up','↑','aria-label="轮播前移" '+(i===0?'disabled':''))}${button('hero-down','↓','aria-label="轮播后移" '+(i===selected.length-1?'disabled':''))}${button('hero-remove','×','aria-label="移出手动选片"')}</div></div>`;
+     const label=slide?(slide.index===0?'首图':'第 '+(slide.index+1)+' 张')+' · '+(slide.series?groupLabel(slide.series):'未分组'):'未参与轮播';
+     if(slide?.automatic)return `<div class="hero-slot">${photoSlot(null,id,label)}<small class="cover-source" title="随子版块封面更新">系列封面</small></div>`;
+     return `<div class="hero-slot" draggable="true" data-drag="hero" data-drop="hero" data-key="${i}">${photoSlot('hero:'+i,id,label)}<div class="slot-sort">${button('hero-up','↑','aria-label="轮播前移" '+(i===0?'disabled':''))}${button('hero-down','↓','aria-label="轮播后移" '+(i===selected.length-1?'disabled':''))}${button('hero-remove','×','aria-label="移出轮播选片"')}</div></div>`;
    }).join('');
-   const autoRows=covers.map(({photo,series})=>`<li>${thumbnail(photo.id)}<span>${e(photo.title)}<small>${e(groupLabel(series))}</small></span></li>`).join('');
-   return `<div class="subhead hero-heading"><h3>轮播选片</h3>${button('hero-add','＋ 添加照片','data-drop="hero-add"')}</div>
-     <p class="hero-count">预览共 ${slides.length} 张 <small>手动选片 ${slides.length-covers.length} 张 · 系列封面 ${covers.length} 张</small></p>
+   return `<div class="subhead hero-heading"><h3>轮播选片 <small>共 ${slides.length} 张</small></h3>${button('hero-add','＋ 添加照片','data-drop="hero-add"')}</div>
      <div class="slots">${rows}</div>
-     ${covers.length?`<details class="hero-covers"><summary>自动补入的系列封面（${covers.length}）</summary><ul>${autoRows}</ul></details>`:''}
-     ${!selected.length?'<p class="note">添加照片可指定首图和播放顺序。</p>':''}
+     ${!slides.length?'<p class="note">添加照片可指定首图和播放顺序。</p>':''}
      <label>上下裁切中心 <output>${f.focus}%</output><input type="range" data-focus min="0" max="100" value="${f.focus}"></label>
      <h3>首屏文字</h3>
      <p class="note">主标题和作品数跟随照片所属的子版块。可在「主题与子版块」中改名。未分组照片仅显示作品名。</p>
