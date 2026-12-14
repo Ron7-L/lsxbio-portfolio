@@ -5,7 +5,7 @@ import {newPhotoRefs,mergeUploadOrder,MAX_GALLERY_PHOTOS} from './composition.js
 import {openUpload} from './upload-dialog.js';
 import {openPublication} from './publication-dialog.js';
 import {mountEmailLogin} from './email-login.js';
-import {homeCard,themeManager} from './section-manager.js';
+import {homeCard,themeManager,sectionFields,mountSectionTools} from './section-manager.js';
 import {mountFolioEditor} from './folio-editor.js';
 import {api,esc as e,media,icon} from './shared.js';
 import {mountPhotoLibrary,revealPhoto,photoLibraryMarkup,filterLibraryBySection,mountSectionLibrary} from './library.js';
@@ -174,17 +174,7 @@ function editor(keepLibrary=false){
  if(d&&tab==='photos')fields='<img id="photo-preview" src="'+media(r.id)+'" alt="编辑预览"><div class="note">'+d.width+' × '+d.height+(d.demo?'　示例照片 / '+e(d.credit):'')+'</div>'+text('title','作品标题',d.title,120,true)+text('location','公开地点',d.location,160)+'<label>拍摄年月<input name="taken" type="month" value="'+e(d.taken||'')+'"></label>'+'<div class="owner-links">'+libraryLinks(r.id)+'</div>'+area('notes','拍摄手记',d.notes,5000)+text('alt','图片描述',d.alt,300)+placementFields(r);
  if(r?.kind==='theme')fields=text('title',homeCard(get('folio').draft,r.id)?'主题名称（同步首页卡片）':'主题名称',d.title,32,true)+area('intro','主题简介',d.intro,1500);
  if(r?.kind==='collection'){
-   const owner=get(d.themeId)?.draft.title||'待归类';
-   fields=`<div class="section-info">
-     ${text('title','子版块名称',d.title,100,true)}
-     <details class="section-settings"><summary>简介与归属 · <span>${e(owner)}</span></summary>
-       ${area('intro','子版块简介',d.intro,1500)}
-       <label>所属主题<select name="themeId"><option value="">待归类</option>${themeOrder().map(t=>'<option value="'+e(t.id)+'" '+(d.themeId===t.id?'selected':'')+'>'+e(t.draft.title)+'</option>').join('')}</select></label>
-     </details>
-   </div><div class="section-tools">
-     <div class="segmented" aria-label="子版块作品"><button type="button" id="arrange-section" aria-pressed="true">已选作品 <span></span></button><button type="button" id="pick-series" aria-pressed="false">从作品库选片</button></div>
-     <div><button type="button" id="view-library">在作品库查看</button><button type="button" id="upload-section">上传到此子版块</button></div>
-   </div>
+   fields=sectionFields(d)+`
    <section class="section-library" aria-label="作品库选片" hidden>
      <div><input type="search" aria-label="筛选已上传作品" placeholder="搜索作品标题或地点"><span class="note" role="status"></span></div>
      <div class="library-grid"></div><nav class="library-pages" aria-label="选片分页"></nav>
@@ -274,10 +264,15 @@ function editor(keepLibrary=false){
    finally{button.disabled=false}
  });
  for(const button of reg.querySelectorAll('[data-theme-id],[data-section-id]'))button.onclick=()=>{
+   if(button.getAttribute('aria-pressed')==='true'){
+     if(button.hasAttribute('data-section-id'))$('#edit input[name=title]')?.focus();
+     return;
+   }
    if(!canLeave())return;
    if(button.hasAttribute('data-theme-id')){activeTheme=button.dataset.themeId;selection.collections=undefined}
    else selection.collections=button.dataset.sectionId;
    render();
+   if(button.classList.contains('edit-theme'))$('#edit input[name=title]')?.select();
  };
  listen('#back-card','click',()=>{
    if(!canLeave())return;
@@ -323,7 +318,7 @@ function editor(keepLibrary=false){
    const picker=$('.section-library');
    let refreshPicker;
    if(isCollection){
-     picker.before($('#edit .actions'));
+     mountSectionTools($('#edit'),themeOrder());
      const arrange=$('#arrange-section'),pick=$('#pick-series');
      function showPicker(open){
        board.hidden=open;picker.hidden=!open;
@@ -339,9 +334,6 @@ function editor(keepLibrary=false){
      }
      pick.onclick=()=>showPicker(true);arrange.onclick=()=>showPicker(false);
      refreshAfterUpload=()=>refreshPicker?.();
-     $('#edit select[name=themeId]').addEventListener('change',ev=>{
-       $('.section-settings summary span').textContent=ev.target.selectedOptions[0].textContent;
-     });
    }
    function move(from,to,trigger){
      animateReorder(board,'order',from,to,()=>{

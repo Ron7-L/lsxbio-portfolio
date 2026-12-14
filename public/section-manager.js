@@ -34,17 +34,116 @@ export function themeManager({entries,themes,active,selected}){
       <span><strong>${e(title)}</strong><small>${counts.get(id)||0} 个子版块${status}</small></span></button>`;
   };
   const editLink=theme&&homeCard(f,theme.id)?`<button type="button" id="back-card">编辑首页卡片 ${icon('right',13)}</button>`:'';
-  const section=(id,label,count)=>`<button type="button" data-section-id="${e(id)}" aria-pressed="${current?.id===id}">${e(label)}${count==null?'':`<small data-count>${count} 幅</small>`}</button>`;
+  const editTheme=theme?`<button type="button" class="edit-theme" data-section-id="${e(theme.id)}" aria-pressed="${current===theme}"><svg width="14" height="14" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m4 16 13-13 4 4-13 13-5 1zM14 6l4 4"/></svg>编辑主题</button>`:'';
+  const section=child=>`<button type="button" data-section-id="${e(child.id)}" aria-pressed="${current===child}">${e(child.draft.title)} <small data-count>${child.draft.photos.length} 幅</small></button>`;
   const markup=`<div class="theme-manager">
     <header><h2>首页主题</h2><button type="button" id="new-theme">＋ 新增主题</button></header>
     <nav class="theme-tiles" aria-label="主题">${themes.map(t=>tile(t.id,t.draft.title)).join('')}${counts.has('')?tile('','待归类'):''}</nav>
-    <header><h2>${e(theme?.draft.title||'待归类')}</h2><div>${editLink}${theme?'<button type="button" id="new-collection">＋ 新增子版块</button>':''}</div></header>
-    <nav class="section-tabs" aria-label="子版块">
-      ${theme?section(theme.id,'主题名称与简介'):''}${children.map(c=>section(c.id,c.draft.title,c.draft.photos.length)).join('')}
-    </nav>
+    <header><div><h2>${e(theme?.draft.title||'待归类')}</h2>${editTheme}</div><div>${editLink}${theme?'<button type="button" id="new-collection">＋ 新增子版块</button>':''}</div></header>
+    ${children.length?`<nav class="section-tabs" aria-label="子版块">${children.map(section).join('')}</nav>`:''}
     ${theme&&!children.length?'<p class="note">还没有子版块。新增后即可上传照片或从作品库选片。</p>':''}
   </div>`;
   return {current,markup};
+}
+
+export function sectionFields(draft){
+  return `<div class="section-info">
+    <label>子版块名称<input name="title" maxlength="100" required value="${e(draft.title)}"></label>
+    <label>简介（选填）<textarea name="intro" maxlength="1500" rows="1" placeholder="写一段展示在作品上方的介绍">${e(draft.intro)}</textarea></label>
+    <input type="hidden" name="themeId" value="${e(draft.themeId||'')}">
+  </div>
+  <div class="move-notice" hidden><span role="status"></span><button type="button" id="undo-move">撤销</button></div>
+  <div class="section-tools">
+    <div class="section-source">
+      <div class="segmented" aria-label="子版块作品">
+        <button type="button" id="arrange-section" aria-pressed="true">已选作品 <span></span></button>
+        <button type="button" id="pick-series" aria-pressed="false">从作品库选片</button>
+      </div>
+      <button type="button" id="upload-section" aria-label="上传到此子版块">＋ 上传</button>
+    </div>
+    <div class="section-more">
+      <button type="button" id="more-section" aria-label="子版块更多操作" aria-expanded="false" aria-controls="section-options" title="更多操作"><svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+      <div id="section-options" hidden>
+        <button type="button" id="view-library">在作品库查看</button>
+        <button type="button" id="move-section">移动到其他主题</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+export function mountSectionTools(form,themes){
+  const find=selector=>form.querySelector(selector);
+  const actions=find('.actions'),more=find('.section-more'),trigger=find('#more-section'),options=find('#section-options');
+  const move=find('#move-section');
+  move.before(find('.draft-link'));
+  options.append(find('#hide'));
+  actions.append(more);find('.section-tools').append(actions);
+  function toggle(open){
+    options.hidden=!open;
+    trigger.setAttribute('aria-expanded',String(open));
+    if(!open)return;
+    const box=trigger.getBoundingClientRect();
+    const below=window.innerHeight-box.bottom-14,above=box.top-85;
+    const upward=below<options.scrollHeight+2&&above>below;
+    options.classList.toggle('opens-up',upward);
+    options.style.maxHeight=Math.max(48,upward?above:below)+'px';
+  }
+  trigger.onclick=()=>{trigger.focus({preventScroll:true});toggle(options.hidden)};
+  more.onfocusout=ev=>{if(!more.contains(ev.relatedTarget))toggle(false)};
+  more.onkeydown=ev=>{if(ev.key==='Escape'){toggle(false);trigger.focus()}};
+  options.addEventListener('pointerdown',ev=>ev.target.closest('button,a')?.focus({preventScroll:true}));
+  options.addEventListener('click',()=>toggle(false));
+
+  const input=form.elements.namedItem('themeId'),original=input.value;
+  const notice=find('.move-notice');
+  function choose(id){
+    input.value=id;
+    notice.hidden=id===original;
+    const destination=themes.find(t=>t.id===id)?.draft.title||'待归类';
+    notice.querySelector('span').textContent=notice.hidden?'':'保存后将整个子版块移至「'+destination+'」。';
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  find('#undo-move').onclick=()=>choose(original);
+  move.onclick=()=>{
+    toggle(false);trigger.focus({preventScroll:true});
+    const dialog=document.createElement('dialog');
+    dialog.className='name-dialog move-dialog';
+    dialog.setAttribute('aria-labelledby','move-heading');
+    const destinations=[...themes.map(t=>({id:t.id,title:t.draft.title})),{id:'',title:'待归类'}];
+    const current=destinations.find(t=>t.id===input.value)?.title||'待归类';
+    dialog.innerHTML=`<form>
+      <header><h2 id="move-heading">移动到其他主题</h2><button type="button" aria-label="关闭">${icon('close',16)}</button></header>
+      <p class="note">「${e(form.elements.namedItem('title').value)}」当前在「${e(current)}」下。作品和顺序会一起保留。</p>
+      <div class="move-targets" role="group" aria-label="新主题">
+        ${destinations.filter(t=>t.id!==input.value).map(t=>`<label><input type="radio" name="targetTheme" value="${e(t.id)}" required><span>${e(t.title)}</span></label>`).join('')}
+      </div>
+      <div class="actions"><button type="button">取消</button><button type="submit" class="solid" disabled>选择此主题</button></div>
+    </form>`;
+    for(const b of dialog.querySelectorAll('button[type=button]'))b.onclick=()=>dialog.close();
+    dialog.onchange=()=>{dialog.querySelector('[type=submit]').disabled=false};
+    dialog.querySelector('form').onsubmit=ev=>{
+      ev.preventDefault();
+      const selected=dialog.querySelector('input:checked');
+      if(!selected)return;
+      choose(selected.value);dialog.close();
+      if(!notice.hidden)notice.scrollIntoView({block:'nearest'});
+    };
+    dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog);dialog.showModal();
+  };
+  if(CSS.supports('field-sizing','content'))return;
+  const intro=form.elements.namedItem('intro');
+  const resize=()=>{
+    intro.style.height='auto';
+    intro.style.height=(intro.scrollHeight+2)+'px';
+  };
+  intro.addEventListener('input',resize);resize();
+  let width=intro.clientWidth;
+  const observer=new ResizeObserver(()=>{
+    if(!intro.isConnected)return observer.disconnect();
+    if(width!==intro.clientWidth){width=intro.clientWidth;resize()}
+  });
+  observer.observe(intro);
 }
 
 export function linkedNames(entries,themeId){

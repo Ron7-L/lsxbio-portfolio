@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {homeCard,linkedNames,sectionsFor,themeManager} from '../public/section-manager.js';
+import {homeCard,linkedNames,sectionsFor,themeManager,sectionFields} from '../public/section-manager.js';
 import {sectionLibraryRows} from '../public/library.js';
 import {studioCatalog} from '../public/studio-preview.js';
 import {initialFolio} from '../lib/folio.mjs';
@@ -25,12 +25,37 @@ test('cards, the section manager and the studio follow IDs, including duplicate 
   assert.doesNotMatch(linked,/data-entry="c"/);
   const result=themeManager({entries,themes:[theme,other],active:'t2',selected:'a'});
   assert.equal(result.current,a);assert.doesNotMatch(result.markup,/待归类/);
+  const tabs=result.markup.split('aria-label="子版块">')[1].split('</nav>')[0];
+  assert.match(tabs,/data-section-id="a"/);
+  assert.match(tabs,/data-section-id="b"/);
+  assert.doesNotMatch(tabs,/编辑主题|data-section-id="t2"/);
+  assert.match(result.markup,/class="edit-theme" data-section-id="t2"/);
   const studio=studioCatalog(f,entries);
   assert.equal(studio.themes.find(t=>t.id==='t2').title,'新名称');
   assert.equal(studio.collections[0].title,'改过的名字');
   assert.equal(studio.collections.length,1);
   assert.equal(a.live.title,'同名');
   assert.equal(theme.live.title,'旧名称');
+});
+
+test('section name and intro stay visible and the original theme is carried without a selector',()=>{
+  const markup=sectionFields({themeId:'chosen-theme',title:'名称 "春"',intro:'简介</textarea>与换行\n第二行'});
+  assert.match(markup,/name="title"[^>]+value="名称 &quot;春&quot;"/);
+  assert.match(markup,/<textarea name="intro"[^>]*>简介&lt;\/textarea&gt;与换行\n第二行<\/textarea>/);
+  assert.match(markup,/<input type="hidden" name="themeId" value="chosen-theme">/);
+  assert.doesNotMatch(markup,/<details|<select|所属主题|简介与归属/);
+  assert.match(markup,/id="section-options" hidden[\s\S]*移动到其他主题/);
+  assert.match(sectionFields({title:'未归类'}),/name="themeId" value=""/);
+});
+
+test('an empty theme has its own editor and no placeholder tabs',()=>{
+  const f=initialFolio();
+  f.plates[0].target='empty';
+  const theme=entry('theme','empty',{title:'空主题'});
+  const result=themeManager({entries:[entry('folio','folio',f),theme],themes:[theme],active:'empty'});
+  assert.equal(result.current,theme);
+  assert.match(result.markup,/新增子版块/);
+  assert.doesNotMatch(result.markup,/class="section-tabs"/);
 });
 
 test('embedded library excludes samples, reserves both stages, and keeps new choices in place',()=>{
