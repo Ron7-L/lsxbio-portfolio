@@ -52,7 +52,10 @@ async function detail(id,g,collectionId){
  }
 
 }
+let unmountExhibition;
 async function route(){
+ unmountExhibition?.();
+ unmountExhibition=undefined;
  const g=++generation;
  const [path,query='']=location.hash.slice(1).split('?');
  const [name,id]=path.replace(/^\//,'').split('/');
@@ -64,7 +67,7 @@ async function route(){
  $('#brand').textContent=data.site.name;$('.footer-brand').textContent=data.site.name;$('#copyright').textContent='© '+new Date().getFullYear()+' '+data.site.copyright;
  document.querySelectorAll('[data-nav]').forEach(n=>n.classList.toggle('active',n.dataset.nav===(name==='about'?'about':name?'works':'home')));
  document.title=(name==='photo'?photo(id)?.title:name==='theme'?data.themes.find(t=>t.id===id)?.title:name==='series'?data.collections.find(c=>c.id===id)?.title:name==='about'?'关于':'自然风光摄影')+' · '+data.site.name;
- if(name==='photo')await detail(id,g,params.get('series'));else if(name==='works')works();else if(name==='series')series(id,params.get('page'));else if(name==='theme'){const theme=data.themes.find(t=>t.id===id);if(theme)view.innerHTML=themePage(theme,data,pageHead,previewId);else missing()}else if(name==='about')about();else if(!name)mountExhibition(view,data,workUrl);else missing();
+ if(name==='photo')await detail(id,g,params.get('series'));else if(name==='works')works();else if(name==='series')series(id,params.get('page'));else if(name==='theme'){const theme=data.themes.find(t=>t.id===id);if(theme)view.innerHTML=themePage(theme,data,pageHead,previewId);else missing()}else if(name==='about')about();else if(!name)unmountExhibition=mountExhibition(view,data,workUrl);else missing();
  if(g===generation){
    if(name&&name!=='works')applyType(view,'inner',data.folio?.textStyles?.inner);
    if(previewId){const banner=document.createElement('aside');banner.className='preview-label';banner.textContent='站主预览 · 已保存的草稿';view.prepend(banner)}

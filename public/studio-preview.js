@@ -32,7 +32,7 @@ function studioPreview(host,entries,onText){
    const target=ev.target.closest('[data-edit-type]');
    if(target)onText(target.dataset.editType,target.closest('[data-card]')?.dataset.card);
  });
- let mobile=false,resizeTicket=0;
+ let mobile=false,resizeTicket=0,unmountExhibition;
  function resize(){
    const width=mobile?390:1120;
    frame.style.width=mobile?'min(100%,310px)':'100%';iframe.style.width=width+'px';
@@ -52,6 +52,8 @@ function studioPreview(host,entries,onText){
    scheduleResize();
  });
  function render(folio,active){
+   unmountExhibition?.();
+   unmountExhibition=undefined;
    const {folio:inspectedFolio,photos,collections,themes}=studioCatalog(folio,entries,active);
    if(active==='inner'){
      const c=collections.find(c=>c.photos.includes(folio.heroImage))||collections[0];
@@ -59,7 +61,7 @@ function studioPreview(host,entries,onText){
      art.innerHTML=`<section class="inner"><div class="sectiontitle"><h1>${e(c?.title||'作品集')}</h1><span>Collection</span></div><p class="lead">${e(c?.intro||'')}</p>${p?`<article class="workcard"><img style="width:100%;max-height:280px;object-fit:cover" alt="" src="${media(p.id,'cover')}"><h3>${e(p.title)}</h3><p class="photo-caption">${e(p.notes)}</p></article><div class="detail-heading"><div><span class="place">${e(p.location||'拍摄地点')}</span><time class="taken">${e(p.taken||'拍摄年月')}</time></div></div>`:''}</section>`;
      applyType(art,'inner',folio.textStyles.inner);
    }else{
-     mountExhibition(art,{folio:inspectedFolio,photos,collections,themes},id=>'#/photo/'+id,active);
+     unmountExhibition=mountExhibition(art,{folio:inspectedFolio,photos,collections,themes},id=>'#/photo/'+id,active);
      if(!art.querySelector('[data-module]'))art.innerHTML='<p style="padding:32px;color:#ddd">此模块中的卡片均已隐藏</p>';
    }
    for(const [role,[,selector]] of Object.entries(roleMap[active]||roleMap.gallery)){
@@ -67,5 +69,5 @@ function studioPreview(host,entries,onText){
    }
    scheduleResize();
  }
- return {render,destroy:()=>{observer.disconnect();cancelAnimationFrame(resizeTicket)}};
+ return {render,destroy:()=>{unmountExhibition?.();observer.disconnect();cancelAnimationFrame(resizeTicket)}};
 }

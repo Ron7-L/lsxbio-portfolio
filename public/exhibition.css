@@ -11,6 +11,9 @@ body{margin:0;padding:0 clamp(6px,2.4vw,40px) 12px;font-family:"Segoe UI","Micro
 .opening{touch-action:pan-y pinch-zoom;height:clamp(410px,43vw,690px);position:relative;overflow:hidden;isolation:isolate;background:#26372e}
 .opening-frames{position:absolute;inset:-4px;z-index:-2;translate:var(--shift-x,0) var(--shift-y,0);transition:translate .45s ease-out}
 .opening-foot p{grid-column:2}
+.folio-pager button[data-playback]{display:inline-flex;align-items:center;justify-content:center;gap:7px;font:inherit;font-variant-numeric:tabular-nums}
+.folio-pager [data-playback]::after{content:"";width:7px;height:9px;border-inline:2px solid currentColor;box-sizing:border-box}
+.folio-pager [data-paused]::after{border:0;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%)}
 .opening-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% var(--focus,53%);filter:saturate(.86)}
 .opening:after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(180deg,#07110e20,transparent 35%,#0713100c 64%,#05130fd6)}
 .opening-copy{position:absolute;inset:8% 5% 3%;display:grid;place-items:center;pointer-events:none;text-align:center}

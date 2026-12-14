@@ -4,6 +4,7 @@ import {esc as e,media,icon,num} from './shared.js';
 import {orderedModules,applyType} from './composition.js';
 
 const backgrounds=['lakeside','garden','court','water','wood'];
+const slideDelay=5000;
 function photoUrl(id,available,fallback) {
   if(backgrounds.includes(id))return '/folio/'+id+'.jpg';
   return available.has(id)?media(id,'cover'):'/folio/'+fallback+'.jpg';
@@ -64,7 +65,11 @@ export function mountExhibition(view,data,workUrl,onlyModule) {
       <div class="opening-copy"><div class="title-slip"><p class="above-title">${e(f.eyebrow)}</p><h1>${e(f.title)}</h1><p class="below-title">${e(f.subtitle)}</p>
         <a class="hero-series" hidden><span></span> ${icon('arrow',13)}</a></div></div>
       <div class="opening-foot">${first?`<a class="enter" href="${slideLink(first)}">观影 ${icon('arrow',15)}</a>`:''}<p>${e(f.inscription)}</p>
-      ${slides.length>1?`<div class="folio-pager"><button data-slide="-1" aria-label="上一张精选作品">${icon('left',15)}</button><span aria-live="polite">01 / ${num(slides.length)}</span><button data-slide="1" aria-label="下一张精选作品">${icon('right',15)}</button></div>`:''}</div>
+      ${slides.length>1?`<div class="folio-pager">
+        <button data-slide="-1" aria-label="上一张精选作品">${icon('left',15)}</button>
+        <button data-playback aria-label="暂停自动轮播" title="暂停自动轮播"><span>01 / ${num(slides.length)}</span></button>
+        <button data-slide="1" aria-label="下一张精选作品">${icon('right',15)}</button>
+      </div>`:''}</div>
     </section>`:'';
   view.innerHTML=`<div class="exhibition">${hero}
     ${orderedModules(f).filter(id=>sections.has(id)&&!f.hiddenModules?.includes(id)).map(id=>`<section data-module="${e(id)}" aria-label="${e(names[id])}">${sections.get(id)}</section>`).join('')}
@@ -90,15 +95,34 @@ export function mountExhibition(view,data,workUrl,onlyModule) {
     }
   }
   showSeries(first);
-  let index=0, revision=0;
+  let index=0, displayed=0, revision=0;
+  let timer, touch, paused=false;
+  const doc=opening.ownerDocument;
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
+  function schedule(){
+    clearTimeout(timer);
+    if(!paused&&!touch&&!doc.hidden&&opening.isConnected){
+      timer=setTimeout(()=>turn(1),slideDelay);
+    }
+  }
+  function resetPlayback(){
+    // Ignore an in-flight image if playback was interrupted before it appeared.
+    revision++;
+    index=displayed;
+    schedule();
+  }
   async function turn(step) {
+    clearTimeout(timer);
     const ticket=++revision;
     index=(index+step+slides.length)%slides.length;
     const next=slides[index],img=new Image();
     img.className='opening-img hero-img';img.alt=next.alt||'';img.src=media(next.id,'cover');
-    try{await img.decode()}catch{return}
+    try{await img.decode()}catch{
+      if(ticket===revision)schedule();
+      return;
+    }
     if(ticket!==revision||!opening.isConnected)return;
+    displayed=index;
     const prev=frames.lastElementChild;
     frames.replaceChildren(prev,img);
     opening.querySelector('.enter').href=slideLink(next);
@@ -108,24 +132,42 @@ export function mountExhibition(view,data,workUrl,onlyModule) {
       const a=img.animate([{opacity:0,transform:'scale(1.025)'},{opacity:1,transform:'scale(1)'}],{duration:600,easing:'ease-out'});
       a.finished.then(()=>prev.remove()).catch(()=>{});
     }else prev.remove();
+    schedule();
   }
   opening.querySelectorAll('[data-slide]').forEach(b=>b.onclick=()=>turn(Number(b.dataset.slide)));
   if(slides.length>1){
+    const playback=opening.querySelector('[data-playback]');
+    opening.setAttribute('aria-live','off');
+    playback.onclick=()=>{
+      paused=!paused;
+      playback.toggleAttribute('data-paused',paused);
+      playback.title=paused?'继续自动轮播':'暂停自动轮播';
+      playback.setAttribute('aria-label',playback.title);
+      opening.setAttribute('aria-live',paused?'polite':'off');
+      resetPlayback();
+    };
+    doc.addEventListener('visibilitychange',resetPlayback);
+    schedule();
     opening.onkeydown=ev=>{
       if(ev.key!=='ArrowLeft'&&ev.key!=='ArrowRight')return;
       ev.preventDefault();turn(ev.key==='ArrowLeft'?-1:1);
     };
-    let touch;
     opening.onpointerdown=ev=>{
       if(ev.pointerType!=='touch'||!ev.isPrimary||ev.target.closest('a,button'))return;
       touch={id:ev.pointerId,x:ev.clientX,y:ev.clientY};
+      resetPlayback();
     };
-    opening.onpointercancel=()=>{touch=null};
+    opening.onpointercancel=ev=>{
+      if(touch?.id!==ev.pointerId)return;
+      touch=null;
+      schedule();
+    };
     opening.onpointerup=ev=>{
       if(touch?.id!==ev.pointerId)return;
       const dx=ev.clientX-touch.x,dy=ev.clientY-touch.y;
       touch=null;
       if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.5)turn(dx<0?1:-1);
+      else schedule();
     };
   }
   if(matchMedia('(hover:hover) and (pointer:fine)').matches) {
@@ -137,4 +179,9 @@ export function mountExhibition(view,data,workUrl,onlyModule) {
     };
     opening.onpointerleave=()=>{frames.style.removeProperty('--shift-x');frames.style.removeProperty('--shift-y')};
   }
+  return ()=>{
+    revision++;
+    clearTimeout(timer);
+    doc.removeEventListener('visibilitychange',resetPlayback);
+  };
 }
