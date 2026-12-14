@@ -46,8 +46,10 @@ test('photo upload, retry and draft placement through the HTTP service',async t=
   const png=await source.clone().png().toBuffer(),webp=await source.clone().webp().toBuffer();
   const rotated=await source.clone().jpeg().withMetadata({orientation:6}).toBuffer();
   await start();
+  const sectionId=randomUUID();
   await t.test('collection creation reuses a request ID across simultaneous retries',async()=>{
-    const value={creationId:randomUUID(),title:'新系列',photos:[],intro:'',cover:''};
+    assert.equal((await entries()).some(r=>r.kind==='collection'),false);
+    const value={creationId:sectionId,title:'新系列',photos:[],intro:'',cover:''};
     const results=await Promise.all([post('/api/admin/collections',value),post('/api/admin/collections',value)]);
     assert.deepEqual(results.map(r=>r.status).sort(),[200,201]);
     for(const result of results)assert.equal((await result.json()).id,value.creationId);
@@ -89,9 +91,15 @@ test('photo upload, retry and draft placement through the HTTP service',async t=
     assert.equal((await entries()).length,before);assert.deepEqual((await readdir(media)).sort(),dirs);
   });
   await t.test('collection appends merge across tabs, preserve live content and tolerate retries',async()=>{
-    const collection=(await entries()).find(r=>r.kind==='collection');
+    const place=photos=>post('/api/admin/upload-placement',{destination:sectionId,photos});
+    const {entry:cover}=await (await upload(png)).json();
+    assert.equal((await post('/api/admin/entries/'+cover.id,{action:'publish',rev:cover.rev,value:cover.draft})).status,200);
+    const {entry:initial}=await (await place([cover.id])).json();
+    assert.equal(initial.draft.cover,cover.id);
+    assert.equal((await post('/api/admin/entries/'+sectionId,{action:'publish',rev:initial.rev,value:initial.draft})).status,200);
+    const collection=(await entries()).find(r=>r.id===sectionId);
+    assert.deepEqual(collection.live.photos,[cover.id]);
     const secondId=(await (await upload(webp)).json()).id;
-    const place=photos=>post('/api/admin/upload-placement',{destination:collection.id,photos});
     const responses=await Promise.all([place([firstId]),place([secondId])]);
     assert.deepEqual(responses.map(r=>r.status),[200,200]);
     const saved=(await entries()).find(r=>r.id===collection.id);

@@ -29,7 +29,7 @@ test('private previews use only the selected draft and never change the public c
     assert.equal(single.photos.some(p=>p.id==='river'),false);
     assert.deepEqual(store.catalog(), before);
     assert.ok(!before.collections.some(c=>c.id==='series'));
-    assert.deepEqual(before.collections.map(c=>c.title),['云南风光','太行山风光']);
+    assert.deepEqual(before.collections,[]);
     assert.equal(before.photos.length,1);
     const folio = structuredClone(before.folio);
     folio.title = '山间的清晨';
