@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialFolio,cleanFolio} from '../lib/folio.mjs';
-import {heroSelection,setHeroSelection,replaceHeroPhoto,carouselSlides} from '../public/carousel.js';
-import {carouselSlides as publicCarousel} from '../cloudflare/assets/carousel.js';
+import * as local from '../public/carousel.js';
+import * as packaged from '../cloudflare/assets/carousel.js';
+import {studioCatalog} from '../public/studio-preview.js';
 import {orderedModules,photoRefs,newPhotoRefs} from '../public/composition.js';
 
+const {heroSelection,setHeroSelection,replaceHeroPhoto,carouselSlides}=local;
 const str=(x,max,required=false)=>{assert.equal(typeof x,'string');assert(x.length<=max);if(required)assert(x.trim());return x.trim()};
 const fixture=()=>({ ...initialFolio(),modules:[{id:'m-snow',title:'雪山',intro:'',layout:'grid',photos:['draft-photo']}],textStyles:{'m-snow':{title:{font:'song',desktop:52,mobile:24,visible:false}}}});
 const clean=f=>cleanFolio(f,{str,get:id=>id==='draft-photo'?{kind:'photo',draft:{demo:false}}:undefined,fail:(status,msg)=>{throw new Error(msg)}});
@@ -30,11 +32,55 @@ test('manual carousel survives editing past three and uses the same deduplicated
  assert.deepEqual(playlist.map(({photo,series,automatic})=>[photo.id,series?.id,automatic]),[
    ['one','a',false],['three',undefined,false],['four',undefined,false],['five',undefined,false],['cover','b',true],['shared','c',true]
  ]);
- assert.deepEqual(publicCarousel(saved,photos,series),playlist);
+ assert.deepEqual(packaged.carouselSlides(saved,photos,series),playlist);
  replaceHeroPhoto(saved,0,'five');assert.deepEqual(heroSelection(saved),['five','two','three','four','one']);
  replaceHeroPhoto(saved,2,'');replaceHeroPhoto(saved,3,'');assert.deepEqual(saved.extraHeroImages,[]);
  assert.deepEqual(heroSelection(saved),['five','two','four']);
  assert.throws(()=>cleanFolio({...f,extraHeroImages:['demo']},{str,get,fail:()=>{throw Error()}}));
  assert.throws(()=>cleanFolio({...f,extraHeroImages:['one']},{str,get,fail:()=>{throw Error()}}));
  assert.deepEqual(carouselSlides(initialFolio(),[],[]),[]);
+});
+
+test('banner uses the current child section for manual photos and automatic covers, including the studio preview',()=>{
+ const folio={...initialFolio(),title:'云南风光',subtitle:'雪山与湖岸',inscription:'云横雪峰'};
+ setHeroSelection(folio,['snow','lake','street','ridge','single']);
+ const groups=[
+   {id:'a',themeId:'landscape',title:'云南风光',photos:['snow','lake','street','hidden'],cover:'snow'},
+   {id:'b',themeId:'landscape',title:'太行山风光',photos:['ridge'],cover:'ridge'},
+   {id:'c',themeId:'birds',title:'枝头有鸟',photos:['bird','nest'],cover:'bird'}
+ ];
+ const entries=[
+   {kind:'layout',live:{collections:groups.map(c=>c.id)}},
+   ...groups.map(({id,...live})=>({id,kind:'collection',live})),
+   ...['snow','lake','street','ridge','single','bird','nest'].map(id=>({id,kind:'photo',live:{title:id,demo:false}})),
+   {kind:'photo',id:'hidden',draft:{title:'草稿',demo:false}}
+ ];
+ const {photos,collections}=studioCatalog(folio,entries);
+ for(const {carouselSlides,bannerFor,sectionCaptions} of [local,packaged]){
+   const slides=carouselSlides(folio,photos,collections);
+   const captions=sectionCaptions(folio,collections);
+   const banners=slides.map(s=>bannerFor(s,folio,captions));
+   assert.deepEqual(banners.map(b=>[b.title,b.count]),[
+     ['云南风光',3],['云南风光',3],['云南风光',3],['太行山风光',1],['single',0],['枝头有鸟',2]
+   ]);
+   assert.equal(banners[0].subtitle,folio.subtitle);
+   assert.ok(banners.slice(3).every(b=>!b.eyebrow&&!b.subtitle&&!b.inscription));
+   assert.deepEqual(sectionCaptions(folio,[...groups,{id:'another',title:folio.title}]),{});
+   assert.equal(bannerFor(null,folio,captions).title,folio.title);
+   const reordered={...folio,sectionCaptions:{...captions,c:{subtitle:'枝头'}}};
+   setHeroSelection(reordered,['bird','ridge','snow']);
+   const renamed=collections.map(c=>c.id==='c'?{...c,title:'戴胜'}:c);
+   const [first]=carouselSlides(reordered,photos,renamed);
+   assert.deepEqual(bannerFor(first,reordered,sectionCaptions(reordered,renamed)),
+     {title:'戴胜',count:2,eyebrow:'',subtitle:'枝头',inscription:''});
+ }
+});
+
+test('section captions save independently and cannot supply a banner title or count',()=>{
+ const get=id=>id==='birds'?{kind:'collection'}:undefined;
+ const save=sectionCaptions=>cleanFolio({...initialFolio(),sectionCaptions},{str,get,fail:(_,msg)=>{throw Error(msg)}});
+ const saved=save({birds:{title:'错误标题',count:200,subtitle:'飞羽'}});
+ assert.deepEqual(saved.sectionCaptions,{birds:{eyebrow:'',subtitle:'飞羽',inscription:''}});
+ assert.throws(()=>save({unknown:{}}));
+ assert.throws(()=>save({birds:{subtitle:'a'.repeat(61)}}));
 });

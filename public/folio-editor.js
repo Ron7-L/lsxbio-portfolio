@@ -2,7 +2,7 @@ import {esc as e,media} from './shared.js';
 import {fonts,roleMap,orderedModules,photoRefs,mergeUploadOrder,MAX_GALLERIES,MAX_GALLERY_PHOTOS} from './composition.js';
 import {choosePhotos} from './media-picker.js';
 import {showChoices,bindCardDrag,moveCard,animateReorder} from './dashboard-controls.js';
-import {heroSelection,setHeroSelection,replaceHeroPhoto,carouselSlides} from './carousel.js';
+import {heroSelection,setHeroSelection,replaceHeroPhoto,carouselSlides,sectionCaptions} from './carousel.js';
 import {studioPreview,studioCatalog} from './studio-preview.js';
 export {mountFolioEditor};
 
@@ -20,6 +20,7 @@ function mountFolioEditor(form,value,entries,openTheme){
  const row=id=>entries.find(p=>p.id===id), module=()=>f.modules.find(m=>m.id===active);
  const name=id=>coreNames[id]||f.modules.find(m=>m.id===id)?.title||'新模块';
  const liveFolio=row('folio')?.live;
+ let captionSection='',previewSection='';
  const liveRefs=new Set(liveFolio?photoRefs(liveFolio):[]);
  const image=id=>id?(Object.hasOwn(house,id)?'/folio/'+id+'.jpg':media(id)):null;
  const thumbnail=(id,alt='')=>image(id)?`<img draggable="false" decoding="async" loading="lazy" src="${image(id)}" alt="${e(alt)}">`:'<span class="empty-pic" aria-hidden="true">＋</span>';
@@ -55,7 +56,7 @@ function mountFolioEditor(form,value,entries,openTheme){
    if(!previewVisible||drawTicket)return;
    drawTicket=requestAnimationFrame(()=>{
      drawTicket=0;
-     if(previewVisible&&previewDirty){previewDirty=false;preview.render(f,active)}
+     if(previewVisible&&previewDirty){previewDirty=false;preview.render(f,active,previewSection)}
    });
  }
  const visibility=new IntersectionObserver(([entry])=>{
@@ -103,17 +104,33 @@ function mountFolioEditor(form,value,entries,openTheme){
    const selected=heroSelection(f);
    const {photos,collections}=studioCatalog(f,entries);
    const slides=carouselSlides(f,photos,collections);
+   const byPhoto=new Map(slides.map(s=>[s.photo.id,s]));
+   const groups=new Map(slides.filter(s=>s.series).map(s=>[s.series.id,s.series]));
+   const groupLabel=c=>c.title+' · '+c.photos.length+' 幅';
+   if(!groups.has(captionSection))captionSection=groups.keys().next().value||'';
+   if(!groups.has(previewSection))previewSection='';
+   if(groups.size)f.sectionCaptions??=sectionCaptions(f,collections);
+   const copy=captionSection?f.sectionCaptions[captionSection]||{}:f;
+   const prefix=captionSection?'caption.':'';
+   const captionFields=groups.size||!slides.length?`
+     ${groups.size?`<label>子版块配文<select data-caption-section>${options([...groups].map(([id,c])=>[id,groupLabel(c)]),captionSection)}</select></label>`:field('title','无封面时的标题',f.title,32)}
+     ${field(prefix+'eyebrow','眉题',copy.eyebrow,40)}${field(prefix+'subtitle','副标题',copy.subtitle,60)}${field(prefix+'inscription','底部题记',copy.inscription,30)}`:'';
    const covers=slides.filter(item=>item.automatic);
    const rows=selected.map((id,i)=>{
-     const label=i===0?'首图':'第 '+(i+1)+' 张';
+     const slide=byPhoto.get(id);
+     const label=(i===0?'首图':'第 '+(i+1)+' 张')+(slide?' · '+(slide.series?groupLabel(slide.series):'未分组'):'');
      return `<div class="hero-slot" draggable="true" data-drag="hero" data-drop="hero" data-key="${i}">${photoSlot('hero:'+i,id,label)}<div class="slot-sort">${button('hero-up','↑','aria-label="轮播前移" '+(i===0?'disabled':''))}${button('hero-down','↓','aria-label="轮播后移" '+(i===selected.length-1?'disabled':''))}${button('hero-remove','×','aria-label="移出手动选片"')}</div></div>`;
    }).join('');
-   const autoRows=covers.map(({photo,series})=>`<li>${thumbnail(photo.id)}<span>${e(photo.title)}<small>${e(series.title)}</small></span></li>`).join('');
+   const autoRows=covers.map(({photo,series})=>`<li>${thumbnail(photo.id)}<span>${e(photo.title)}<small>${e(groupLabel(series))}</small></span></li>`).join('');
    return `<div class="subhead hero-heading"><h3>轮播选片</h3>${button('hero-add','＋ 添加照片','data-drop="hero-add"')}</div>
      <p class="hero-count">预览共 ${slides.length} 张 <small>手动选片 ${slides.length-covers.length} 张 · 系列封面 ${covers.length} 张</small></p>
      <div class="slots">${rows}</div>
      ${covers.length?`<details class="hero-covers"><summary>自动补入的系列封面（${covers.length}）</summary><ul>${autoRows}</ul></details>`:''}
-     ${!selected.length?'<p class="note">添加照片可指定首图和播放顺序。</p>':''}`;
+     ${!selected.length?'<p class="note">添加照片可指定首图和播放顺序。</p>':''}
+     <label>上下裁切中心 <output>${f.focus}%</output><input type="range" data-focus min="0" max="100" value="${f.focus}"></label>
+     <h3>首屏文字</h3>
+     <p class="note">主标题和作品数跟随照片所属的子版块。可在「主题与子版块」中改名。未分组照片仅显示作品名。</p>
+     ${captionFields}`;
  }
  function cardFields(){
    const detail=active==='details',prefix=detail?'detail':'plate',cards=f[active],card=cards[cardIndex];
@@ -125,7 +142,7 @@ function mountFolioEditor(form,value,entries,openTheme){
    ${detail?field('card.mark','卡片题字',card.mark,2)+field('card.english','卡片英文',card.english,20):''}<label>首页入口对应主题<select data-field="card.target">${options(targets,card.target)}</select></label>${button('manage-theme','管理此主题的子版块')}`;
  }
  function content(){
-   if(active==='hero')return heroFields()+`<label>上下裁切中心 <output>${f.focus}%</output><input type="range" data-focus min="0" max="100" value="${f.focus}"></label><h3>首屏文字</h3>${field('title','主标题',f.title,32)}${field('eyebrow','眉题',f.eyebrow,40)}${field('subtitle','副标题',f.subtitle,60)}${field('inscription','底部题记',f.inscription,30)}`;
+   if(active==='hero')return heroFields();
    return toggle('module','在首页显示',!f.hiddenModules.includes(active))+(isCards()?cardFields():galleryFields(module()));
  }
  function typeState(){
@@ -155,7 +172,10 @@ function mountFolioEditor(form,value,entries,openTheme){
    return styles;
  }
  function assignField(key,val){
-   if(key==='card.target'){
+   if(key.startsWith('caption.')){
+     previewSection=captionSection;
+     (f.sectionCaptions[captionSection]??={})[key.slice(8)]=val;
+   }else if(key==='card.target'){
      const current=f[active][cardIndex];
      const previous=[...f.plates,...f.details].find(c=>c!==current&&c.target===val);
      if(previous)previous.target=current.target;
@@ -163,7 +183,7 @@ function mountFolioEditor(form,value,entries,openTheme){
    }else if(key.startsWith('card.'))f[active][cardIndex][key.slice(5)]=val;
    else (module()||f)[key]=val;
  }
- function refresh(){moduleList();inspector();change()}
+ function refresh(){previewSection='';moduleList();inspector();change()}
  body.oninput=ev=>{
    const input=ev.target,k=input.dataset.field,t=input.dataset.type;
    if(k){assignField(k,input.value);if(k==='title'&&module()){moduleList();el.querySelector('.inspector-name').textContent=name(active)}change()}
@@ -177,6 +197,7 @@ function mountFolioEditor(form,value,entries,openTheme){
  };
  body.onchange=ev=>{
    const b=ev.target,key=b.dataset.switch;
+   if(b.matches('[data-caption-section]')){previewSection=captionSection=b.value;inspector();updatePreview();return}
    if(b.dataset.field==='card.target'){refresh();return}
    if(b.matches('[data-role]')){role=b.value;inspector();return}
    if(b.matches('[data-scope]')){scope=b.value;inspector();return}

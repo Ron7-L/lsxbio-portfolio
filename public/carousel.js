@@ -21,6 +21,26 @@ export function replaceHeroPhoto(folio,index,id){
   setHeroSelection(folio,ids);
 }
 
+// Old homepages had one set of captions. Only carry it over to a single
+// matching section. Photo membership, never the old title, identifies a slide.
+export function sectionCaptions(folio,collections){
+  if(folio.sectionCaptions)return folio.sectionCaptions;
+  const matches=collections.filter(c=>c.title&&c.title===folio.title);
+  if(matches.length!==1)return {};
+  const {eyebrow='',subtitle='',inscription=''}=folio;
+  return {[matches[0].id]:{eyebrow,subtitle,inscription}};
+}
+
+export function bannerFor(slide,folio,captions){
+  const {series,photo}=slide||{};
+  const copy=series?captions[series.id]:photo?null:folio;
+  return {
+    title:series?.title||photo?.title||folio.title,
+    count:series?.photos.length||0,
+    eyebrow:copy?.eyebrow||'',subtitle:copy?.subtitle||'',inscription:copy?.inscription||''
+  };
+}
+
 export function carouselSlides(folio,photos,collections){
   const eligible=new Map(photos.filter(p=>p.demo===false).map(p=>[p.id,p]));
   const firstSeries=new Map();

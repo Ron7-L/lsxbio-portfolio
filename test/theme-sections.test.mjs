@@ -50,4 +50,9 @@ test('upgrade preserves both stages, stable theme destinations and explicit phot
   assert.equal(get('yunnan').live.intro,'旧简介');
   assert.equal(get('new').live.title,'new');
   assert.equal(releaseSelection(store).groups.length,0);
+  const captions={yunnan:{subtitle:'雪山'},'section-taihang':{subtitle:'空版块配文'}};
+  const home={...get('folio').live,sectionCaptions:captions};
+  update('folio',home,home);
+  assert.deepEqual(store.catalog().folio.sectionCaptions,{yunnan:captions.yunnan});
+  assert.deepEqual(get('folio').draft.sectionCaptions,captions);
 });
