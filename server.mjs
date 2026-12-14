@@ -72,7 +72,20 @@ function clean(kind,v,old={}){
   case 'folio':{
     const f=cleanFolio({...old,...v},{str,get,fail});
     const targets=[...f.plates,...f.details].map(c=>c.target);
-    if(targets.some(id=>!id||get(id)?.kind!=='theme')||new Set(targets).size!==targets.length)fail(400,'八个首页入口请各选一个独立主题。');
+    if(targets.some(id=>!id||get(id)?.kind!=='theme')||new Set(targets).size!==targets.length)fail(400,'首页卡片的主题缺失或重复，请刷新后重试。');
+    // Older editors swapped just the destinations. A reorder moves the entire
+    // card, including its stored fallback title. Theme renames use the theme entry.
+    if(old.plates&&old.details){
+      const previous=new Map([...old.plates,...old.details].map(c=>[c.target,c]));
+      for(const group of ['plates','details'])for(const card of f[group]){
+        const prior=previous.get(card.target);
+        if(prior){
+          if(!old[group].includes(prior)||prior.title.trim()!==card.title)fail(409,'不能互换卡片的主题，请刷新后移动整张卡片。');
+        }else if(card.title!==get(card.target).live?.title||get(card.image)?.draft?.demo!==false){
+          fail(409,'请为新主题重新选择作品库配图。');
+        }
+      }
+    }
     return f;
   }
   case 'theme':return {title:str(v.title,32,true),intro:str(v.intro,1500)};

@@ -248,7 +248,7 @@ function editor(keepLibrary=false){
    const button=ev.currentTarget;button.disabled=true;
    try{
      const {id}=await api('/api/admin/themes','POST',{title,intro:'',creationId:crypto.randomUUID()});
-     activeTheme=selection.collections=id;await reload('已创建主题，可在「首页编排」选择对应的首页入口。');
+     activeTheme=selection.collections=id;await reload('已创建主题。可在「首页编排」选中卡片，展开「为未展示的主题设置入口」。');
    }finally{button.disabled=false}
  });
  listen('#upload-section','click',()=>launchUpload(r.id));

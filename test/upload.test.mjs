@@ -187,4 +187,35 @@ test('photo upload, retry and draft placement through the HTTP service',async t=
     const catalog=await (await fetch(origin+'/api/catalog')).json();
     assert.deepEqual(catalog.folio.modules,modules);
   });
+  await t.test('home cards reject target-only swaps, move intact and allow an unassigned theme with its own cover',async()=>{
+    const route='/api/admin/entries/folio';
+    const home=async()=>(await entries()).find(r=>r.id==='folio');
+    const original=await home();
+    const save=(rev,value)=>post(route,{rev,action:'draft',value});
+    for(const group of ['plates','details']){
+      const value=structuredClone(original.draft);
+      const a=value.plates[0],b=value[group][1];
+      [a.target,b.target]=[b.target,a.target];
+      assert.equal((await save(original.rev,value)).status,409);
+    }
+    assert.deepEqual(await home(),original);
+    const plates=original.draft.plates.toReversed();
+    assert.equal((await save(original.rev,{plates})).status,200);
+    const moved=await home();
+    assert.deepEqual(moved.draft.plates,plates);
+    assert.deepEqual(moved.draft.details,original.draft.details);
+    const target=randomUUID(),title='山间晨光与傍晚的河谷风景摄影作品系列';
+    assert.equal((await post('/api/admin/themes',{creationId:target,title,intro:''})).status,201);
+    const details=structuredClone(moved.draft.details);
+    details[0].target=target;
+    assert.equal((await save(moved.rev,{details})).status,409);
+    const {entry:cover}=await (await upload(png,randomUUID(),'新主题配图')).json();
+    const image=cover.id;
+    Object.assign(details[0],{title,image,caption:''});
+    assert.equal((await save(moved.rev,{details})).status,200);
+    const updated=await home();
+    assert.deepEqual(updated.draft.details,details);
+    assert.deepEqual(updated.draft.plates,plates);
+    assert.deepEqual(updated.live,original.live);
+  });
 });

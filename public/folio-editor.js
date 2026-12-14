@@ -158,14 +158,19 @@ function mountFolioEditor(form,value,entries,openTheme){
    input.setCustomValidity('请填写系列名称。');input.reportValidity();
    return false;
  }
+ const themeTitle=card=>row(card.target)?.live?.title||card.title;
+ function newThemeOptions(){
+   const used=new Set([...f.plates,...f.details,...value.plates,...value.details].map(c=>c.target));
+   return entries.filter(p=>p.kind==='theme'&&p.live&&!used.has(p.id));
+ }
  function cardFields(){
    const detail=active==='details',prefix=detail?'detail':'plate',cards=f[active],card=cards[cardIndex];
-   const others=new Set([...f.plates,...f.details].filter(c=>c!==card).map(c=>c.target));
-   const targets=entries.filter(p=>p.kind==='theme').map(p=>[p.id,p.live.title+(others.has(p.id)?' · 互换入口':'')]);
+   const unused=newThemeOptions();
    return `<details class="section-copy"><summary>题字与栏目小字</summary>${field(prefix+'Mark','题字',f[prefix+'Mark'],2)}${field(prefix+'Label','栏目小字',f[prefix+'Label']??'摄影系列',32)}${field(prefix+'English','英文小字',f[prefix+'English']??'PHOTOGRAPHIC SERIES',60)}</details>
-   <div class="subhead"><h3>编辑卡片</h3><div>${button('card-up','←',`aria-label="卡片向前" ${cardIndex===0?'disabled':''}`)}${button('card-down','→',`aria-label="卡片向后" ${cardIndex===cards.length-1?'disabled':''}`)}</div></div><div class="card-strip">${cards.map((c,i)=>`<button type="button" draggable="true" data-drag="card" data-drop="card" data-key="${i}" data-card-select="${i}" aria-label="${e(row(c.target)?.live?.title||c.title)}" aria-pressed="${i===cardIndex}">${thumbnail(c.image)}</button>`).join('')}</div>
+   <div class="subhead"><h3>编辑卡片</h3><div>${button('card-up','←',`aria-label="卡片向前" ${cardIndex===0?'disabled':''}`)}${button('card-down','→',`aria-label="卡片向后" ${cardIndex===cards.length-1?'disabled':''}`)}</div></div><div class="card-strip">${cards.map((c,i)=>`<button type="button" draggable="true" data-drag="card" data-drop="card" data-key="${i}" data-card-select="${i}" title="${e(themeTitle(c))}" aria-pressed="${i===cardIndex}">${thumbnail(c.image)}<span>${e(themeTitle(c))}</span></button>`).join('')}</div>
    ${toggle('card','显示这张卡片',card.visible)}${photoSlot('card',card.image,'卡片配图')}${field('card.caption','卡片题注',card.caption,52)}
-   <label>首页入口对应主题<select data-field="card.target">${options(targets,card.target)}</select></label>${button('manage-theme','管理此主题的子版块')}`;
+   ${button('manage-theme','管理「'+e(themeTitle(card))+'」的子版块')}
+   ${unused.length?`<details class="section-copy"><summary>为未展示的主题设置入口</summary><p class="note">选择新主题并为它选配图，确认后替换当前卡片。</p><div class="choice-pills">${unused.map(t=>button('new-theme-cover',e(t.live.title),'data-theme="'+e(t.id)+'"')).join('')}</div></details>`:''}`;
  }
  function content(){
    if(active==='hero')return heroFields();
@@ -205,7 +210,7 @@ function mountFolioEditor(form,value,entries,openTheme){
    const numeric=(k,label)=>`<label>${label}<span class="unit-input"><input type="number" min="8" max="160" step="1" placeholder="自动" data-type="${k}" value="${s[k]??''}"><small>px</small></span></label>`;
    const roles=options(choices.map(([k,[name]])=>[k,name]),role);
    const card=isCards()?f[active][cardIndex]:null;
-   const top=active==='hero'?heroTextFields(roles):`${card?`<label>应用范围<select data-scope>${options([['module','整个模块'],['card','当前卡片 · '+(row(card.target)?.live?.title||card.title)]],scope)}</select></label>`:''}<label>要调整的文字<select data-role>${roles}</select></label>`;
+   const top=active==='hero'?heroTextFields(roles):`${card?`<label>应用范围<select data-scope>${options([['module','整个模块'],['card','当前卡片 · '+themeTitle(card)]],scope)}</select></label>`:''}<label>要调整的文字<select data-role>${roles}</select></label>`;
    return `${top}${card&&role==='title'?seriesNameField():''}
    ${toggle('text',active==='hero'?'显示'+roleMap.hero[role][0]:'显示这处文字',s.visible!==false)}<label>字体<select data-type="font">${options(Object.entries(fonts).map(([k,[n]])=>[k,n]),s.font||'default')}</select></label>
    <div class="type-sizes">${numeric('desktop','桌面字号')}${numeric('mobile','手机字号')}</div>
@@ -234,12 +239,7 @@ function mountFolioEditor(form,value,entries,openTheme){
      copy[key.slice(8)]=val;
      body.querySelector('[data-field="'+key+'"]').placeholder='';
      body.querySelector('[data-op=default-copy]').hidden=false;
-   }else if(key==='card.target'){
-     const current=f[active][cardIndex];
-     const previous=[...f.plates,...f.details].find(c=>c!==current&&c.target===val);
-     if(previous)previous.target=current.target;
-     current.target=val;
-   }else if(key.startsWith('card.'))f[active][cardIndex][key.slice(5)]=val;
+   }else if(key==='card.caption')f[active][cardIndex].caption=val;
    else (module()||f)[key]=val;
  }
  function refresh(){if(tab==='content'&&active==='hero')heroPhoto='';moduleList();inspector();change()}
@@ -267,7 +267,6 @@ function mountFolioEditor(form,value,entries,openTheme){
  body.onchange=ev=>{
    const b=ev.target,key=b.dataset.switch;
    if(b.matches('[data-caption-section]')){heroPhoto=textContext.groups.get(b.value).photoId;inspector();updatePreview();return}
-   if(b.dataset.field==='card.target'){refresh();return}
    if(b.matches('[data-role]')){role=b.value;inspector();return}
    if(b.matches('[data-scope]')){scope=b.value;inspector();return}
    if(b.matches('[data-layout]')){module().layout=b.value;refresh();return}
@@ -313,6 +312,16 @@ function mountFolioEditor(form,value,entries,openTheme){
    if(b.hasAttribute('data-card-select')){cardIndex=Number(b.dataset.cardSelect);inspector();return}
    const pick=b.dataset.pick,op=b.dataset.op,m=module();
    if(op==='manage-theme'){openTheme(f[active][cardIndex].target);return}
+   if(op==='new-theme-cover'){
+     const theme=newThemeOptions().find(t=>t.id===b.dataset.theme);
+     if(!theme)return;
+     const card=f[active][cardIndex],title=theme.live.title;
+     const picked=await choosePhotos({entries,libraryOnly:true,title:'为「'+title+'」选择配图'});
+     if(!picked?.length||!b.isConnected)return;
+     if(!confirm('用「'+title+'」替换首页的「'+themeTitle(card)+'」？当前卡片会换用新配图并清空题注。原主题、子版块和作品仍保留。'))return;
+     Object.assign(card,{target:theme.id,title,image:picked[0],caption:''});
+     refresh();return;
+   }
    if(op==='hero-add'){
      if(armedAsset){place(armedAsset,b);return}
      const ids=playlist.map(r=>r.id);
