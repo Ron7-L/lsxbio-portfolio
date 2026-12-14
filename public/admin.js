@@ -230,7 +230,6 @@ function editor(keepLibrary=false,pending){
    };
  }
  if(studio){
-   refreshAfterUpload=studio.refreshAssets;
    syncPlacement=(result,destination,photos)=>{
      if(!matchesPlacement(r,result,destination,photos))return;
      const {entry}=result;

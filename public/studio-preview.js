@@ -53,7 +53,7 @@ export function appendToCarousel(folio,entries,ids){
 }
 
 function studioPreview(host,entries,onText){
- const iframe=host.querySelector('iframe'),frame=host.querySelector('.proof-window');
+ const iframe=host.querySelector('iframe'),frame=host.querySelector('.proof-window'),mat=host.querySelector('.proof-mat');
  const doc=iframe.contentDocument;
  for(const href of ['/styles.css','/exhibition.css']){
    const css=doc.createElement('link');css.rel='stylesheet';css.href=href;doc.head.append(css);
@@ -71,17 +71,20 @@ function studioPreview(host,entries,onText){
  let mobile=false,resizeTicket=0,unmountExhibition;
  function resize(){
    const width=mobile?390:1120;
-   frame.style.width=mobile?'min(100%,310px)':'100%';iframe.style.width=width+'px';
-   const available=frame.clientWidth;if(!available)return;
-   const scale=Math.min(available/width,1);
+   iframe.style.width=width+'px';
+   const available=Math.min(mat.clientWidth,mobile?310:Infinity);
+   const height=getComputedStyle(mat).getPropertyValue('--fit-preview').trim()==='1'?mat.clientHeight:Infinity;
+   if(!available||!height)return;
    const content=Math.max(240,Math.min(art.scrollHeight||480,mobile?650:620));
+   const scale=Math.min(available/width,height/content);
+   frame.style.width=Math.ceil(width*scale)+'px';
    iframe.style.height=content+'px';iframe.style.transform='scale('+scale+')';
    frame.style.height=Math.ceil(content*scale)+'px';
  }
  function scheduleResize(){
    if(!resizeTicket)resizeTicket=requestAnimationFrame(()=>{resizeTicket=0;resize()});
  }
- const observer=new ResizeObserver(scheduleResize);observer.observe(frame);observer.observe(art);
+ const observer=new ResizeObserver(scheduleResize);observer.observe(mat);observer.observe(art);
  host.querySelectorAll('[data-device]').forEach(b=>b.onclick=()=>{
    mobile=b.dataset.device==='mobile';
    host.querySelectorAll('[data-device]').forEach(x=>x.setAttribute('aria-pressed',x===b));

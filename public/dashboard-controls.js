@@ -82,7 +82,7 @@ export function bindCardDrag(host,accept,move) {
   host.addEventListener('dragstart',ev=>{
     source=ev.target.closest('[data-drag]');
     if(!source)return;
-    ev.dataTransfer.effectAllowed=source.dataset.drag==='asset'?'copy':'move';
+    ev.dataTransfer.effectAllowed='move';
     ev.dataTransfer.setData('text/plain',source.dataset.key);
     source.classList.add('drag-source');host.classList.add('is-dragging');
   });
@@ -98,15 +98,11 @@ export function bindCardDrag(host,accept,move) {
     if(next!==over){
       clearTarget();over=next;
       if(next){
-        if(source.dataset.drag==='asset'){
-          next.dataset.dropMark=next.dataset.drop==='gallery-photo'?'before':'place';
-        }else{
-          const after=source.compareDocumentPosition(next)&Node.DOCUMENT_POSITION_FOLLOWING;
-          next.dataset.dropMark=after?'after':'before';
-        }
+        const after=source.compareDocumentPosition(next)&Node.DOCUMENT_POSITION_FOLLOWING;
+        next.dataset.dropMark=after?'after':'before';
       }
     }
-    if(next){ev.preventDefault();ev.dataTransfer.dropEffect=source.dataset.drag==='asset'?'copy':'move'}
+    if(next){ev.preventDefault();ev.dataTransfer.dropEffect='move'}
   });
   host.addEventListener('dragleave',ev=>{if(!host.contains(ev.relatedTarget))clearTarget()});
   host.addEventListener('drop',ev=>{const target=targetFor(ev),from=source;finish();if(target){ev.preventDefault();move(from,target)}});
@@ -153,7 +149,7 @@ export function animateReorder(host,kind,from,to,render,trigger){
 // Only the card under a fine pointer needs a moving reflection.
 export function installCardLight(){
   const pointer=matchMedia('(hover: hover) and (pointer: fine)');
-  const selector='.module-row,.hero-slot,.library-card,.order-card,.asset-grid button,.picker-grid button,.card-strip button,.placed-photos [data-photo-row]';
+  const selector='.module-row,.hero-slot,.library-card,.order-card,.picker-grid button,.card-strip button,.placed-photos [data-photo-row]';
   let card=null,frame=0,x=0;
   function clear(){
     cancelAnimationFrame(frame);frame=0;
