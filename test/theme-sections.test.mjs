@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {openStore} from '../lib/store.mjs';
 import {initialFolio} from '../lib/folio.mjs';
-import {migrateThemes,validateSectionAdditions} from '../lib/themes.mjs';
+import {migrateThemes,migrateBirdCaptions,validateSectionAdditions} from '../lib/themes.mjs';
 import {recordSelection,releaseSelection,applySelection} from '../lib/section-release.mjs';
 
 test('upgrade preserves both stages, stable theme destinations and explicit photo assignments',async t=>{
@@ -55,4 +55,16 @@ test('upgrade preserves both stages, stable theme destinations and explicit phot
   update('folio',home,home);
   assert.deepEqual(store.catalog().folio.sectionCaptions,{yunnan:captions.yunnan});
   assert.deepEqual(get('folio').draft.sectionCaptions,captions);
+  const bird='lin-jian-niao-shi';
+  add(bird,'collection',{title:'枝头有鸟',photos:[],cover:''},true);
+  const existing={eyebrow:'生态摄影',subtitle:'',inscription:''};
+  const legacyHome={...live,title:'云南风光',eyebrow:'风光摄影'};
+  update('folio',{...home,sectionCaptions:{[bird]:existing}},legacyHome);
+  migrateBirdCaptions(store);
+  const migrated=get('folio');
+  assert.deepEqual(migrated.draft.sectionCaptions[bird],existing);
+  assert.deepEqual(migrated.live.sectionCaptions[bird],{eyebrow:'鸟类摄影',subtitle:'停栖、衔虫与展翅'});
+  assert.equal(migrated.live.sectionCaptions.yunnan.eyebrow,'风光摄影');
+  migrateBirdCaptions(store);
+  assert.deepEqual(get('folio'),migrated);
 });

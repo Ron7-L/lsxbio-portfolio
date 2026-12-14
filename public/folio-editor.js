@@ -85,8 +85,8 @@ function mountFolioEditor(form,value,entries,openTheme){
  function select(id,pane){
    active=id;lastActive=id;cardIndex=0;role='title';scope='module';tab=pane||(id==='inner'?'type':'content');moduleList();inspector();updatePreview();
  }
- function field(key,label,val,max,area=false){
-   return `<label>${label}${area?`<textarea data-field="${key}" maxlength="${max}">${e(val)}</textarea>`:`<input data-field="${key}" maxlength="${max}" value="${e(val)}">`}</label>`;
+ function field(key,label,val,max,area=false,placeholder=''){
+   return `<label>${label}${area?`<textarea data-field="${key}" maxlength="${max}">${e(val)}</textarea>`:`<input data-field="${key}" maxlength="${max}" value="${e(val)}" placeholder="${e(placeholder)}">`}</label>`;
  }
  function photoSlot(key,id,label){
    const photo=row(id);
@@ -112,9 +112,12 @@ function mountFolioEditor(form,value,entries,openTheme){
    if(groups.size)f.sectionCaptions??=sectionCaptions(f,collections);
    const copy=captionSection?f.sectionCaptions[captionSection]||{}:f;
    const prefix=captionSection?'caption.':'';
+   const autoTitle='自动显示当前作品名';
    const captionFields=groups.size||!slides.length?`
      ${groups.size?`<label>子版块配文<select data-caption-section>${options([...groups].map(([id,c])=>[id,groupLabel(c)]),captionSection)}</select></label>`:field('title','无封面时的标题',f.title,32)}
-     ${field(prefix+'eyebrow','眉题',copy.eyebrow,40)}${field(prefix+'subtitle','副标题',copy.subtitle,60)}${field(prefix+'inscription','底部题记',copy.inscription,30)}`:'';
+     ${field(prefix+'eyebrow','眉题',copy.eyebrow,40,false,copy.eyebrow===undefined?'摄影作品':'')}
+     ${field(prefix+'subtitle','副标题',copy.subtitle,60,false,copy.subtitle===undefined?autoTitle:'')}
+     ${field(prefix+'inscription','底部题记',copy.inscription,30,false,copy.inscription===undefined&&copy.subtitle?autoTitle:'')}`:'';
    const covers=slides.filter(item=>item.automatic);
    const rows=selected.map((id,i)=>{
      const slide=byPhoto.get(id);
@@ -174,7 +177,12 @@ function mountFolioEditor(form,value,entries,openTheme){
  function assignField(key,val){
    if(key.startsWith('caption.')){
      previewSection=captionSection;
-     (f.sectionCaptions[captionSection]??={})[key.slice(8)]=val;
+     const copy=f.sectionCaptions[captionSection]??={};
+     copy[key.slice(8)]=val;
+     body.querySelector('[data-field="'+key+'"]').placeholder='';
+     if(key==='caption.subtitle'&&copy.inscription===undefined){
+       body.querySelector('[data-field="caption.inscription"]').placeholder=val?'自动显示当前作品名':'';
+     }
    }else if(key==='card.target'){
      const current=f[active][cardIndex];
      const previous=[...f.plates,...f.details].find(c=>c!==current&&c.target===val);

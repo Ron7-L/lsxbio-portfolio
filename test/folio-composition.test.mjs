@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {initialFolio,cleanFolio} from '../lib/folio.mjs';
 import * as local from '../public/carousel.js';
 import * as packaged from '../cloudflare/assets/carousel.js';
+import catalog from '../cloudflare/assets/data/catalog.json' with {type:'json'};
 import {studioCatalog} from '../public/studio-preview.js';
 import {orderedModules,photoRefs,newPhotoRefs} from '../public/composition.js';
 
@@ -64,7 +65,9 @@ test('banner uses the current child section for manual photos and automatic cove
      ['云南风光',3],['云南风光',3],['云南风光',3],['太行山风光',1],['single',0],['枝头有鸟',2]
    ]);
    assert.equal(banners[0].subtitle,folio.subtitle);
-   assert.ok(banners.slice(3).every(b=>!b.eyebrow&&!b.subtitle&&!b.inscription));
+   assert.deepEqual(banners[3],{title:'太行山风光',count:1,eyebrow:'摄影作品',subtitle:'ridge',inscription:''});
+   assert.deepEqual(banners[4],{title:'single',count:0,eyebrow:'',subtitle:'',inscription:''});
+   assert.equal(banners[5].subtitle,'bird');
    assert.deepEqual(sectionCaptions(folio,[...groups,{id:'another',title:folio.title}]),{});
    assert.equal(bannerFor(null,folio,captions).title,folio.title);
    const reordered={...folio,sectionCaptions:{...captions,c:{subtitle:'枝头'}}};
@@ -72,7 +75,7 @@ test('banner uses the current child section for manual photos and automatic cove
    const renamed=collections.map(c=>c.id==='c'?{...c,title:'戴胜'}:c);
    const [first]=carouselSlides(reordered,photos,renamed);
    assert.deepEqual(bannerFor(first,reordered,sectionCaptions(reordered,renamed)),
-     {title:'戴胜',count:2,eyebrow:'',subtitle:'枝头',inscription:''});
+     {title:'戴胜',count:2,eyebrow:'摄影作品',subtitle:'枝头',inscription:'bird'});
  }
 });
 
@@ -80,7 +83,31 @@ test('section captions save independently and cannot supply a banner title or co
  const get=id=>id==='birds'?{kind:'collection'}:undefined;
  const save=sectionCaptions=>cleanFolio({...initialFolio(),sectionCaptions},{str,get,fail:(_,msg)=>{throw Error(msg)}});
  const saved=save({birds:{title:'错误标题',count:200,subtitle:'飞羽'}});
- assert.deepEqual(saved.sectionCaptions,{birds:{eyebrow:'',subtitle:'飞羽',inscription:''}});
+ assert.deepEqual(saved.sectionCaptions,{birds:{subtitle:'飞羽'}});
+ assert.deepEqual(save({birds:{inscription:''}}).sectionCaptions,{birds:{inscription:''}});
  assert.throws(()=>save({unknown:{}}));
  assert.throws(()=>save({birds:{subtitle:'a'.repeat(61)}}));
+});
+
+test('bird captions follow the section, while the work title follows each photo across edits and reorderings',()=>{
+ const birds={id:'lin-jian-niao-shi',title:'枝头有鸟',photos:['wings','pair'],cover:'pair'};
+ const scenery={id:'snow',title:'云南风光',photos:['peak'],cover:'peak'};
+ const groups=[scenery,birds];
+ const photos=[['peak','雪峰染金'],['wings','舒展飞羽'],['pair','同枝相对']].map(([id,title])=>({id,title,demo:false}));
+ const f={...initialFolio(),title:scenery.title,eyebrow:'风光摄影',subtitle:'街巷、雪山与湖岸',inscription:'一道云横在雪峰和树林之间'};
+ f.sectionCaptions={...local.sectionCaptions(f,groups),[birds.id]:catalog.folio.sectionCaptions[birds.id]};
+ setHeroSelection(f,['wings','peak']);
+ for(const {carouselSlides,bannerFor,sectionCaptions} of [local,packaged]){
+   const slides=carouselSlides(f,photos,groups);
+   const captions=sectionCaptions(f,groups);
+   const banners=slides.map(s=>bannerFor(s,f,captions));
+   assert.deepEqual(banners.map(b=>[b.eyebrow,b.subtitle,b.inscription]),[
+     ['鸟类摄影','停栖、衔虫与展翅','舒展飞羽'],
+     [f.eyebrow,f.subtitle,f.inscription],
+     ['鸟类摄影','停栖、衔虫与展翅','同枝相对']
+   ]);
+   const custom={eyebrow:'生态摄影',subtitle:'',inscription:''};
+   const edited={...f,sectionCaptions:{...captions,[birds.id]:custom}};
+   assert.deepEqual(bannerFor(slides[0],edited,sectionCaptions(edited,groups)),{title:birds.title,count:2,...custom});
+ }
 });

@@ -34,10 +34,15 @@ export function sectionCaptions(folio,collections){
 export function bannerFor(slide,folio,captions){
   const {series,photo}=slide||{};
   const copy=series?captions[series.id]:photo?null:folio;
+  // Missing fields use the current work. An explicitly cleared field stays empty.
+  const work=series&&photo?.title!==series.title?photo?.title||'':'';
+  const subtitle=copy?.subtitle??work;
   return {
     title:series?.title||photo?.title||folio.title,
     count:series?.photos.length||0,
-    eyebrow:copy?.eyebrow||'',subtitle:copy?.subtitle||'',inscription:copy?.inscription||''
+    eyebrow:copy?.eyebrow??(series?'摄影作品':''),
+    subtitle,
+    inscription:copy?.inscription??(subtitle&&subtitle!==work?work:'')
   };
 }
 
