@@ -1,7 +1,8 @@
 import {api,esc as e,media,icon} from './shared.js';
+import {sectionSequence,sectionPlan} from './section-order.js';
 
 export function sectionsFor(entries,themeId){
-  const order=entries.find(r=>r.kind==='layout')?.draft.collections||[];
+  const order=sectionSequence(entries.find(r=>r.kind==='layout')?.draft);
   const rank=new Map(order.map((id,i)=>[id,i]));
   return entries.filter(r=>r.kind==='collection'&&(r.draft.themeId||'')===themeId)
     .sort((a,b)=>(rank.get(a.id)??Infinity)-(rank.get(b.id)??Infinity));
@@ -35,12 +36,27 @@ export function themeManager({entries,themes,active,selected}){
   };
   const editLink=theme&&homeCard(f,theme.id)?`<button type="button" id="back-card">编辑首页卡片 ${icon('right',13)}</button>`:'';
   const editTheme=theme?`<button type="button" class="edit-theme" data-section-id="${e(theme.id)}" aria-pressed="${current===theme}"><svg width="14" height="14" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m4 16 13-13 4 4-13 13-5 1zM14 6l4 4"/></svg>编辑主题</button>`:'';
-  const section=child=>`<button type="button" data-section-id="${e(child.id)}" aria-pressed="${current===child}">${e(child.draft.title)} <small data-count>${child.draft.photos.length} 幅</small></button>`;
+  const hidden=new Set(sectionPlan(entries.find(r=>r.kind==='layout')?.draft,children).hidden);
+  const sortable=children.length>1;
+  const grip=sortable?'<span class="section-grip" aria-hidden="true"></span>':'';
+  const section=child=>`<button type="button" data-section-id="${e(child.id)}" aria-pressed="${current===child}"
+    ${sortable?`draggable="true" data-drag="section" data-drop="section" data-key="${e(child.id)}" title="拖动调整顺序 · ${e(child.draft.title)}"`:''}>
+    ${grip}<span>${e(child.draft.title)}</span><small data-count>${child.draft.photos.length} 幅</small><small data-hidden ${hidden.has(child.id)?'':'hidden'}>已隐藏</small>${child.live?'':'<small>草稿</small>'}</button>`;
+  const arrows=sortable&&current?.kind==='collection'?`<div class="section-arrows" role="group" aria-label="调整子版块顺序">
+    <button type="button" data-step="-1" aria-label="前移当前子版块" title="前移当前子版块">${icon('left',16)}</button>
+    <button type="button" data-step="1" aria-label="后移当前子版块" title="后移当前子版块">${icon('right',16)}</button>
+  </div>`:'';
   const markup=`<div class="theme-manager">
     <header><h2>首页主题</h2><button type="button" id="new-theme">＋ 新增主题</button></header>
     <nav class="theme-tiles" aria-label="主题">${themes.map(t=>tile(t.id,t.draft.title)).join('')}${counts.has('')?tile('','待归类'):''}</nav>
     <header><div><h2>${e(theme?.draft.title||'待归类')}</h2>${editTheme}</div><div>${editLink}${theme?'<button type="button" id="new-collection">＋ 新增子版块</button>':''}</div></header>
-    ${children.length?`<nav class="section-tabs" aria-label="子版块">${children.map(section).join('')}</nav>`:''}
+    ${children.length?`<div class="section-strip"><nav class="section-tabs" aria-label="子版块">${children.map(section).join('')}</nav>${arrows}</div>
+    <div class="arrangement" hidden>
+      <span role="status"></span>
+      <div><button type="button" data-arrange="undo">撤销</button>
+        <button type="button" data-arrange="draft">保存排列草稿</button>
+        <button type="button" data-arrange="publish">提交排列到预览</button></div>
+    </div>`:''}
     ${theme&&!children.length?'<p class="note">还没有子版块。新增后即可上传照片或从作品库选片。</p>':''}
   </div>`;
   return {current,markup};
@@ -65,6 +81,7 @@ export function sectionFields(draft){
       <button type="button" id="more-section" aria-label="子版块更多操作" aria-expanded="false" aria-controls="section-options" title="更多操作"><svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
       <div id="section-options" hidden>
         <button type="button" id="view-library">在作品库查看</button>
+        <button type="button" id="section-visibility">隐藏子版块</button>
         <button type="button" id="move-section">移动到其他主题</button>
       </div>
     </div>
@@ -76,7 +93,11 @@ export function mountSectionTools(form,themes){
   const actions=find('.actions'),more=find('.section-more'),trigger=find('#more-section'),options=find('#section-options');
   const move=find('#move-section');
   move.before(find('.draft-link'));
-  options.append(find('#hide'));
+  const withdraw=find('#hide');
+  const detail=document.createElement('small');
+  detail.textContent='立即撤下预览版本，仅保留草稿';
+  withdraw.append(detail);
+  options.append(withdraw);
   actions.append(more);find('.section-tools').append(actions);
   function toggle(open){
     options.hidden=!open;

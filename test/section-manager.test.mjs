@@ -4,6 +4,8 @@ import {homeCard,linkedNames,sectionsFor,themeManager,sectionFields} from '../pu
 import {sectionLibraryRows} from '../public/library.js';
 import {studioCatalog} from '../public/studio-preview.js';
 import {initialFolio} from '../lib/folio.mjs';
+import {arrangeSections,includeSection,sectionPlan} from '../public/section-order.js';
+import {carouselRows} from '../public/carousel.js';
 
 const entry=(kind,id,draft,live=draft)=>({kind,id,draft,live});
 test('cards, the section manager and the studio follow IDs, including duplicate names and multiple children',()=>{
@@ -28,6 +30,8 @@ test('cards, the section manager and the studio follow IDs, including duplicate 
   const tabs=result.markup.split('aria-label="子版块">')[1].split('</nav>')[0];
   assert.match(tabs,/data-section-id="a"/);
   assert.match(tabs,/data-section-id="b"/);
+  assert.equal(tabs.match(/draggable="true"/g).length,2);
+  assert.match(result.markup,/后移当前子版块/);
   assert.doesNotMatch(tabs,/编辑主题|data-section-id="t2"/);
   assert.match(result.markup,/class="edit-theme" data-section-id="t2"/);
   const studio=studioCatalog(f,entries);
@@ -45,6 +49,7 @@ test('section name and intro stay visible and the original theme is carried with
   assert.match(markup,/<input type="hidden" name="themeId" value="chosen-theme">/);
   assert.doesNotMatch(markup,/<details|<select|所属主题|简介与归属/);
   assert.match(markup,/id="section-options" hidden[\s\S]*移动到其他主题/);
+  assert.match(markup,/id="section-visibility">隐藏子版块/);
   assert.match(sectionFields({title:'未归类'}),/name="themeId" value=""/);
 });
 
@@ -56,6 +61,36 @@ test('an empty theme has its own editor and no placeholder tabs',()=>{
   assert.equal(result.current,theme);
   assert.match(result.markup,/新增子版块/);
   assert.doesNotMatch(result.markup,/class="section-tabs"/);
+  const only=entry('collection','one',{title:'唯一',themeId:'empty',photos:[]});
+  const single=themeManager({entries:[entry('folio','folio',f),theme,only],themes:[theme],active:'empty'});
+  assert.doesNotMatch(single.markup,/draggable=|class="section-arrows"/);
+});
+
+test('sorting one theme preserves other slots and keeps hidden siblings in place',()=>{
+  const children=['a','b','c'].map(id=>entry('collection',id,{themeId:'t',title:id,photos:[]}));
+  const old={collections:['a','x','b','y','c']};
+  const changed=arrangeSections(old,{order:['c','b','a'],hidden:['b']},children);
+  assert.deepEqual(changed.collections,['c','x','y','a']);
+  assert.deepEqual(changed.coverOrder,old.collections);
+  assert.deepEqual(sectionPlan(changed,children),{order:['c','b','a'],hidden:['b']});
+  assert.deepEqual(sectionsFor([...children,entry('layout','layout',changed)],'t').map(c=>c.id),['c','b','a']);
+  const restored=arrangeSections(changed,{order:['c','b','a'],hidden:[]},children);
+  assert.deepEqual(restored.collections,['c','x','b','y','a']);
+  assert.deepEqual(includeSection(changed,'b'),changed);
+  assert.deepEqual(includeSection(changed,'d').collections,['c','x','y','a','d']);
+  const photoRows=children.map(c=>entry('photo','p'+c.id,{demo:false}));
+  const rows=children.map(c=>entry('collection',c.id,{...c.draft,photos:['p'+c.id]}));
+  const studio=studioCatalog(initialFolio(),[...rows,...photoRows,entry('layout','layout',restored)]);
+  assert.deepEqual(studio.collections.map(c=>c.id),['c','b','a']);
+  assert.deepEqual(carouselRows({},studio.photos,studio.collections).map(s=>s.id),['pa','pb','pc']);
+});
+
+test('legacy unlisted sections stay hidden and new drafts default to visible on first submission',()=>{
+  const children=[{id:'old',live:{}},{id:'new',live:null}];
+  assert.deepEqual(sectionPlan({collections:[]},children),{order:['old','new'],hidden:['old']});
+  const hidden=arrangeSections({collections:[]},{order:['new','old'],hidden:['new']},children);
+  assert.deepEqual(sectionPlan(hidden,children),{order:['new','old'],hidden:['new']});
+  assert.deepEqual(includeSection(hidden,'new').collections,['old']);
 });
 
 test('embedded library excludes samples, reserves both stages, and keeps new choices in place',()=>{

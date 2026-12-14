@@ -229,6 +229,55 @@ test('photo upload, retry and draft placement through the HTTP service',async t=
     assert.equal((await rename(unpublished,'仍是草稿','draft')).status,200);
     assert.equal((await read(created.id)).live,null);
   });
+  await t.test('theme order and visibility have scoped draft and preview saves independent of content',async()=>{
+    const read=async id=>(await entries()).find(r=>r.id===id);
+    const catalog=async()=>(await (await fetch(origin+'/api/catalog')).json()).collections;
+    const themes=(await entries()).filter(r=>r.kind==='theme').slice(-2).map(t=>t.id);
+    const [themeId,other]=themes;
+    const save=async(id,action,patch={})=>{
+      const row=await read(id);
+      return post('/api/admin/entries/'+id,{rev:row.rev,action,value:{...row.draft,...patch}});
+    };
+    const create=async(themeId,title)=>{
+      const r=await post('/api/admin/collections',{themeId,title,intro:'',photos:[],cover:''});
+      const {id}=await r.json();
+      assert.equal((await save(id,'publish')).status,200);
+      return id;
+    };
+    const a=await create(themeId,'甲'),x=await create(other,'丙'),b=await create(themeId,'乙');
+    const arrange=async(themeId,order,hidden,stage='publish',rev)=>post('/api/admin/entries/layout',{
+      action:'arrange',stage,rev:rev??(await read('layout')).rev,themeId,value:{order,hidden}
+    });
+    const {entry:pending}=await (await upload(png)).json();
+    await post('/api/admin/upload-placement',{destination:a,photos:[pending.id]});
+    const original=await read(a);
+    const stale=(await read('layout')).rev;
+    assert.equal((await arrange(other,[x],[x],'draft')).status,200);
+    assert.equal((await arrange(themeId,[b,a],[],'publish',stale)).status,409);
+    for(const order of [[a,x],[b,b],[b],[a,b,x]]){
+      assert.equal((await arrange(themeId,order,[])).status,409);
+    }
+    assert.equal((await arrange(themeId,[a,b],[x])).status,409);
+    const shown=async()=>(await catalog()).map(c=>c.id).filter(id=>[a,b,x].includes(id));
+    assert.equal((await arrange(themeId,[b,a],[a],'draft')).status,200);
+    assert.deepEqual(await shown(),[a,x,b]);
+    assert.equal((await arrange(themeId,[b,a],[a])).status,200);
+    assert.deepEqual(await shown(),[b,x]);
+    assert.ok(!(await read('layout')).draft.collections.includes(x));
+    const queued=async()=>(await (await fetch(origin+'/api/admin/publication',{headers:{Cookie:cookie}})).json()).selection.groups.some(g=>g.id===a);
+    assert.equal(await queued(),false);
+    assert.equal((await arrange(themeId,[b,a],[])).status,200);
+    assert.deepEqual(await shown(),[b,x,a]);
+    assert.equal(await queued(),true);
+    assert.equal((await read(pending.id)).live,null);
+    assert.deepEqual(await read(a),original);
+    assert.equal((await save(b,'draft',{themeId:other})).status,200);
+    assert.equal((await arrange(themeId,[b,a],[])).status,409);
+    assert.equal((await arrange(other,[x,b],[])).status,409);
+    assert.equal((await save(b,'publish')).status,200);
+    assert.equal((await arrange(other,[x,b],[])).status,200);
+    assert.deepEqual(await shown(),[x,b,a]);
+  });
   await t.test('home cards reject target-only swaps, move intact and allow an unassigned theme with its own cover',async()=>{
     const route='/api/admin/entries/folio';
     const home=async()=>(await entries()).find(r=>r.id==='folio');

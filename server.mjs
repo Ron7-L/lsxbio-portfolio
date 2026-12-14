@@ -9,6 +9,7 @@ import {createFiles,MAX_BYTES,MAX_PIXELS} from './lib/media.mjs';
 import {houseImages,cleanFolio} from './lib/folio.mjs';
 import {validateSectionAdditions} from './lib/themes.mjs';
 import {recordSelection,releaseSelection} from './lib/section-release.mjs';
+import {arrangeSections,includeSection} from './public/section-order.js';
 import {newPhotoRefs,mergeUploadOrder} from './public/composition.js';
 import {createEmailChallenges,remoteHost} from './lib/remote-login.mjs';
 import {isIP} from 'node:net';
@@ -131,6 +132,8 @@ async function storePhoto(id,name,bytes){
 const publicFiles=new Map([['/','index.html'],['/admin','admin.html'],['/admin/','admin.html'],['/app.js','app.js'],['/admin.js','admin.js'],['/shared.js','shared.js'],['/styles.css','styles.css'],['/admin.css','admin.css'],['/favicon.svg','favicon.svg']]);
 publicFiles.set('/library.js','library.js');
 publicFiles.set('/section-manager.js','section-manager.js');
+publicFiles.set('/section-order.js','section-order.js');
+publicFiles.set('/section-controls.js','section-controls.js');
 publicFiles.set('/email-login.js','email-login.js');
 for(const name of ['exhibition.js','theme-pages.js','folio-editor.js','carousel.js','exhibition.css','composition.js','media-picker.js','studio-preview.js','studio.css','dashboard-controls.js','upload-dialog.js','series-filter.js','publication-dialog.js'])publicFiles.set('/'+name,name);
 for(const name of ['MaShanZheng-Regular.ttf','inscriptions.woff2','OFL.txt'])publicFiles.set('/fonts/'+name,'fonts/'+name);
@@ -296,6 +299,21 @@ const route=async(req,res,remote=false)=>{
     return send(200,{ok:true});
   }
   if(m==='POST'&&edit){const v=await json(req,edit[1]==='folio'?FOLIO_BODY_BYTES:undefined),r=get(edit[1]);if(!r || r.kind==='ads')fail(404,'内容不存在。');if(v.rev!==r.rev)fail(409,'内容已在其他窗口更新，请刷新后重试。');
+    if(v.action==='arrange'){
+      if(r.kind!=='layout'||!['draft','publish'].includes(v.stage)||typeof v.themeId!=='string'||(v.themeId&&get(v.themeId)?.kind!=='theme'))fail(400,'请选择要调整的主题。');
+      const children=db.prepare("SELECT id,draft,live FROM entries WHERE kind='collection' ORDER BY rowid").all()
+        .map(row=>({id:row.id,draft:JSON.parse(row.draft),live:JSON.parse(row.live)}))
+        .filter(c=>(c.draft.themeId||'')===v.themeId);
+      if(!children.length)fail(409,'主题下的子版块已变更，请刷新。');
+      const draft=arrangeSections(r.draft,v.value,children);
+      const moving=children.find(c=>c.live&&(c.live.themeId||'')!==v.themeId);
+      if(v.stage==='publish'&&moving)fail(409,'请先将「'+moving.draft.title+'」的主题变更提交到预览。');
+      const live=v.stage==='publish'?arrangeSections(r.live,v.value,children):r.live;
+      const result=db.prepare("UPDATE entries SET draft=?,live=?,rev=rev+1 WHERE id='layout' AND rev=?")
+        .run(JSON.stringify(draft),JSON.stringify(live),r.rev);
+      if(result.changes!==1)fail(409,'排列已在其他窗口更新，请刷新后重试。');
+      return send(200,{ok:true,entries:[get('layout')]});
+    }
     // Inline renaming must not submit the section's other edits or pending photos.
     if(v.action==='rename'){
       if(!['theme','collection'].includes(r.kind)||!['draft','publish'].includes(v.stage))fail(400,'请选择主题或子版块和保存方式。');
@@ -332,7 +350,11 @@ const route=async(req,res,remote=false)=>{
         for(const photo of pending){publish.run(photo.id);updatedIds.push(photo.id)}
       }
       db.prepare('UPDATE entries SET draft=?,live=?,rev=rev+1 WHERE id=?').run(JSON.stringify(draft),live?JSON.stringify(live):null,r.id);
-      if(r.kind==='collection'&&v.action==='publish'&&!r.live){const layout=get('layout');updatedIds.push(layout.id);const append=o=>({collections:[...new Set([...o.collections,r.id])]});db.prepare('UPDATE entries SET draft=?,live=?,rev=rev+1 WHERE id=?').run(JSON.stringify(append(layout.draft)),JSON.stringify(append(layout.live)),layout.id)}
+      if(r.kind==='collection'&&v.action==='publish'&&!r.live){
+        const layout=get('layout');updatedIds.push(layout.id);
+        db.prepare('UPDATE entries SET draft=?,live=?,rev=rev+1 WHERE id=?')
+          .run(JSON.stringify(includeSection(layout.draft,r.id)),JSON.stringify(includeSection(layout.live,r.id)),layout.id);
+      }
       db.exec('COMMIT');
     }catch(e){db.exec('ROLLBACK');throw e}
     return send(200,{ok:true,entries:updatedIds.map(get)});

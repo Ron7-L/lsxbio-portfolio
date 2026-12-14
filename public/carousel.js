@@ -64,14 +64,16 @@ export function setCarouselOrder(folio,rows){
 export function carouselRows(folio,photos,collections){
   const eligible=new Map(photos.filter(p=>p.demo===false).map(p=>[p.id,p]));
   const firstSeries=new Map();
-  for(const series of collections){
+  const covers=collections.some(c=>c.coverRank!=null)
+    ?[...collections].sort((a,b)=>(a.coverRank??Infinity)-(b.coverRank??Infinity)):collections;
+  for(const series of covers){
     for(const id of series.photos)if(!firstSeries.has(id))firstSeries.set(id,series);
   }
   const rows=new Map();
   for(const [selectionIndex,id] of heroSelection(folio).entries()){
     rows.set(id,{id,photo:eligible.get(id),series:firstSeries.get(id),automatic:false,selectionIndex});
   }
-  for(const series of collections){
+  for(const series of covers){
     const id=series.photos.includes(series.cover)?series.cover:series.photos[0];
     if(eligible.has(id)&&!rows.has(id))rows.set(id,{id,photo:eligible.get(id),series,automatic:true});
   }

@@ -163,10 +163,24 @@ small,.note{color:var(--muted)}small{font-size:11px}.note{font-size:12px}.note:e
 .theme-tiles small{margin-top:2px}
 .theme-tiles button[aria-pressed=true]{color:#f7dbad;border-color:#e5c88fab;background:linear-gradient(120deg,#d5a55938,#d9ba840d),#20222bcc}
 .theme-tiles button[aria-pressed=true] small{color:#dcc8ac}
-.section-tabs{display:flex;gap:6px;flex-wrap:wrap;max-height:154px;overflow:auto;padding:3px 2px;scrollbar-width:thin}
-.section-tabs button{max-width:100%;overflow-wrap:anywhere}
-.section-tabs small{margin-left:8px;color:inherit;opacity:.8;white-space:nowrap}
+.section-strip,.section-arrows,.arrangement,.arrangement>div{display:flex;align-items:center;gap:8px}
+.section-strip{min-width:0;flex-wrap:wrap}
+.section-tabs{display:flex;gap:7px;flex-wrap:wrap;max-height:154px;overflow:auto;padding:4px;scrollbar-width:thin;min-width:0}
+.section-tabs button{max-width:100%;display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;overflow-wrap:anywhere;scroll-margin-block:90px 10px}
+.section-tabs button[draggable]{cursor:grab}
+.section-tabs button[draggable]:active{cursor:grabbing}
+.section-grip{flex:none;width:9px;height:15px;background:radial-gradient(circle,currentColor 1.2px,transparent 1.45px) center/4.5px 5px;opacity:.54}
+.section-tabs small{color:inherit;opacity:.8;white-space:nowrap}
+.section-tabs [data-hidden]{border:1px solid currentColor;border-radius:5px;padding:0 4px}
 .section-tabs [aria-pressed=true]{background:var(--gold);color:#302618;border-color:transparent}
+.section-arrows{gap:0;background:#0d151e55;border:1px solid var(--stroke);border-radius:10px}
+.section-arrows button{display:grid;place-items:center;width:35px;min-height:35px;background:none;border-color:transparent;padding:0}
+.section-arrows button+button{border-left:1px solid var(--stroke);border-top-left-radius:0;border-bottom-left-radius:0}
+.arrangement{justify-content:space-between;flex-wrap:wrap;color:var(--gold);font-size:13px;border:1px solid var(--edge);background:var(--gold-soft);border-radius:12px;padding:9px 12px;scroll-margin-block:90px 12px}
+.arrangement>div{flex-wrap:wrap;gap:6px}
+.arrangement button{padding:7px 10px;font-size:13px;color:var(--text)}
+.arrangement [data-arrange=undo]{background:none;border-color:transparent;color:var(--muted)}
+.arrangement [data-arrange=publish]{color:var(--gold);border-color:var(--edge)}
 #back-card,.owner-links button{display:inline-flex;align-items:center;gap:5px;color:var(--gold);overflow-wrap:anywhere}
 .owner-links{color:var(--muted);font-size:12px;margin:10px 0}
 .section-info{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:start;gap:16px}
@@ -182,6 +196,7 @@ small,.note{color:var(--muted)}small{font-size:11px}.note{font-size:12px}.note:e
 #section-options.opens-up{top:auto;bottom:calc(100% + 6px)}
 #section-options>*{min-width:0;padding:10px 12px;color:var(--text);font-size:13px;text-align:left;justify-content:start;background:transparent;border-color:transparent;overflow-wrap:anywhere}
 #section-options>*:hover{background:var(--soft)}
+#section-options small{display:block;color:var(--muted);margin-top:2px;font-size:11px;font-weight:400}
 #section-options #hide{color:#efae9e;border-top:1px solid var(--stroke)}
 .move-notice{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px;padding:7px 12px;border-radius:10px;font-size:13px;color:var(--gold);background:var(--gold-soft);overflow-wrap:anywhere;scroll-margin-block:95px 18px}
 .move-notice button{padding:4px 12px;margin-left:auto}
@@ -237,6 +252,14 @@ small,.note{color:var(--muted)}small{font-size:11px}.note{font-size:12px}.note:e
  .panel[data-panel=collections] [data-task=cover]{grid-column:1/-1}
  .panel[data-panel=collections] [data-task=cover][aria-pressed=true]{color:var(--gold);background:var(--gold-soft)}
  .section-tabs button,.theme-manager header button{min-height:39px;padding:7px 10px}
+ .section-strip{gap:4px;flex-wrap:nowrap}
+ .section-tabs{gap:5px;flex-wrap:nowrap;scroll-padding-inline:4px}
+ .section-tabs button{gap:5px;flex:none;max-width:100%;padding-inline:8px;justify-content:center}
+ .section-grip{display:none}
+ .section-arrows button{width:39px;min-height:39px}
+ .arrangement{padding:9px}
+ .arrangement>div{width:100%}
+ .arrangement button{font-size:12px;padding:7px 5px;flex:auto;min-height:39px}
 }
 @media(max-width:345px){
  .section-tools .section-source{flex-wrap:wrap}
