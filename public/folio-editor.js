@@ -107,11 +107,14 @@ function mountFolioEditor(form,value,entries,openTheme){
  function field(key,label,val,max,area=false,placeholder=''){
    return `<label>${label}${area?`<textarea data-field="${key}" maxlength="${max}">${e(val)}</textarea>`:`<input data-field="${key}" maxlength="${max}" value="${e(val)}" placeholder="${e(placeholder)}">`}</label>`;
  }
- function photoSlot(key,id,label){
+ function photoInfo(id){
    const photo=row(id);
-   const unavailable=photo&&!photo.live&&liveRefs.has(id);
+   return {title:photo?.draft.title||house[id]||'',unavailable:photo&&!photo.live&&liveRefs.has(id)};
+ }
+ function photoSlot(key,id,label){
+   const {title,unavailable}=photoInfo(id);
    const notice=unavailable?'<small>已下架，如需展示请先发布作品</small>':'';
-   const content=`${thumbnail(id)}<span><small>${e(label)}</small><strong>${e(photo?.draft.title||house[id]||'选择照片')}</strong>${notice}</span>`;
+   const content=`${thumbnail(id)}<span><small>${e(label)}</small><strong>${e(title||'选择照片')}</strong>${notice}</span>`;
    if(key===null)return `<div class="slot">${content}</div>`;
    return `<button type="button" class="slot" data-drop="slot" data-key="${key}" data-pick="${key}" aria-label="选择${e(label)}">${content}<i aria-hidden="true">›</i></button>`;
  }
@@ -168,9 +171,13 @@ function mountFolioEditor(form,value,entries,openTheme){
  function cardFields(){
    const detail=active==='details',prefix=detail?'detail':'plate',cards=f[active],card=cards[cardIndex];
    const unused=newThemeOptions();
+   const {title,unavailable}=photoInfo(card.image);
+   const pickImage=`<button type="button" data-drop="slot" data-key="card" data-pick="card" title="${title?'当前配图 · '+e(title):'选择配图'}" aria-label="为「${e(themeTitle(card))}」换图">换图</button>`;
    return `<details class="section-copy"><summary>题字与栏目小字</summary>${field(prefix+'Mark','题字',f[prefix+'Mark'],2)}${field(prefix+'Label','栏目小字',f[prefix+'Label']??'摄影系列',32)}${field(prefix+'English','英文小字',f[prefix+'English']??'PHOTOGRAPHIC SERIES',60)}</details>
-   <div class="subhead"><h3>编辑卡片</h3><div>${button('card-up','←',`aria-label="卡片向前" ${cardIndex===0?'disabled':''}`)}${button('card-down','→',`aria-label="卡片向后" ${cardIndex===cards.length-1?'disabled':''}`)}</div></div><div class="card-strip">${cards.map((c,i)=>`<button type="button" draggable="true" data-drag="card" data-drop="card" data-key="${i}" data-card-select="${i}" title="${e(themeTitle(c))}" aria-pressed="${i===cardIndex}">${thumbnail(c.image)}<span>${e(themeTitle(c))}</span></button>`).join('')}</div>
-   ${toggle('card','显示这张卡片',card.visible)}${photoSlot('card',card.image,'卡片配图')}${field('card.caption','卡片题注',card.caption,52)}
+   <div class="subhead"><h3>编辑卡片</h3><div class="card-actions">${pickImage}${button('card-up','←',`aria-label="卡片向前" ${cardIndex===0?'disabled':''}`)}${button('card-down','→',`aria-label="卡片向后" ${cardIndex===cards.length-1?'disabled':''}`)}</div></div>
+   <div class="card-strip">${cards.map((c,i)=>`<button type="button" draggable="true" data-drag="card" data-drop="card" data-key="${i}" data-card-select="${i}" title="${e(themeTitle(c))}" aria-pressed="${i===cardIndex}">${thumbnail(c.image)}<span>${e(themeTitle(c))}</span></button>`).join('')}</div>
+   ${unavailable?'<p class="note">配图「'+e(title)+'」已下架，请换图或重新发布作品。</p>':''}
+   ${toggle('card','显示这张卡片',card.visible)}${field('card.caption','卡片题注',card.caption,52)}
    ${button('manage-theme','管理「'+e(themeTitle(card))+'」的子版块')}
    ${unused.length?`<details class="section-copy"><summary>为未展示的主题设置入口</summary><p class="note">选择新主题并为它选配图，确认后替换当前卡片。</p><div class="choice-pills">${unused.map(t=>button('new-theme-cover',e(t.live.title),'data-theme="'+e(t.id)+'"')).join('')}</div></details>`:''}`;
  }
@@ -340,13 +347,16 @@ function mountFolioEditor(form,value,entries,openTheme){
    if(op==='hero-remove'){
      replaceHeroPhoto(f,playlist[b.closest('[data-drag=hero]').dataset.key].selectionIndex,'');refresh();return;
    }
-   if(pick||op==='photos'){
-     const card=pick==='card'?f[active][cardIndex]:null;
-     const result=await choosePhotos({entries,title:op==='photos'?'选择模块照片':'选择配图',multiple:op==='photos',limit:op==='photos'?MAX_GALLERY_PHOTOS:undefined,house:card?house:{},includeSamples:!!card,selected:op==='photos'?m.photos:[card?card.image:f[pick]]});
-     if(result===null)return;
-     if(m)m.photos=result;
-     else if(card){if(!result[0])return;card.image=result[0]}else f[pick]=result[0]||'';
-     refresh();return;
+   if(pick==='card'){
+     const card=f[active][cardIndex];
+     const result=await choosePhotos({entries,title:'为「'+themeTitle(card)+'」换图',house,includeSamples:true,selected:[card.image]});
+     if(!result?.[0]||result[0]===card.image)return;
+     card.image=result[0];refresh();return;
+   }
+   if(op==='photos'){
+     const result=await choosePhotos({entries,title:'选择模块照片',multiple:true,limit:MAX_GALLERY_PHOTOS,selected:m.photos});
+     if(result!==null){m.photos=result;refresh()}
+     return;
    }
    if(op==='new'){
      if(f.modules.length>=MAX_GALLERIES)return;
