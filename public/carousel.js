@@ -6,6 +6,10 @@ export function heroSelection(folio){
 
 export function setHeroSelection(folio,selection){
   const ids=[...new Set(selection.filter(Boolean))];
+  if(folio.heroOrder){
+    const old=new Set(heroSelection(folio)),keep=new Set(ids);
+    folio.heroOrder=folio.heroOrder.filter(key=>!old.has(key)||keep.has(key));
+  }
   legacySlots.forEach((key,index)=>{folio[key]=ids[index]||''});
   folio.extraHeroImages=ids.slice(legacySlots.length);
 }
@@ -15,6 +19,8 @@ export function replaceHeroPhoto(folio,index,id){
   if(!id)ids.splice(index,1);
   else{
     const previous=ids.indexOf(id);
+    const old=ids[index];
+    if(folio.heroOrder)folio.heroOrder=folio.heroOrder.map(key=>key===old?id:key===id?old:key);
     if(previous!==-1)ids[previous]=ids[index];
     ids[index]=id;
   }
@@ -46,20 +52,39 @@ export function bannerFor(slide,folio,captions){
   };
 }
 
-export function carouselSlides(folio,photos,collections){
+// Manual photos and linked covers share a single order. A linked slot follows
+// its collection even when the photographer changes that collection's cover.
+const slotKey=row=>row.automatic?row.series.id:row.id;
+
+export function setCarouselOrder(folio,rows){
+  setHeroSelection(folio,rows.filter(row=>!row.automatic).map(row=>row.id));
+  folio.heroOrder=rows.map(slotKey);
+}
+
+export function carouselRows(folio,photos,collections){
   const eligible=new Map(photos.filter(p=>p.demo===false).map(p=>[p.id,p]));
   const firstSeries=new Map();
   for(const series of collections){
     for(const id of series.photos)if(!firstSeries.has(id))firstSeries.set(id,series);
   }
-  const slides=new Map();
-  function add(id,series,automatic){
-    if(eligible.has(id)&&!slides.has(id))slides.set(id,{photo:eligible.get(id),series,automatic});
+  const rows=new Map();
+  for(const [selectionIndex,id] of heroSelection(folio).entries()){
+    rows.set(id,{id,photo:eligible.get(id),series:firstSeries.get(id),automatic:false,selectionIndex});
   }
-  for(const id of heroSelection(folio))add(id,firstSeries.get(id),false);
   for(const series of collections){
-    const cover=series.photos.includes(series.cover)?series.cover:series.photos[0];
-    add(cover,series,true);
+    const id=series.photos.includes(series.cover)?series.cover:series.photos[0];
+    if(eligible.has(id)&&!rows.has(id))rows.set(id,{id,photo:eligible.get(id),series,automatic:true});
   }
-  return [...slides.values()];
+  const ordered=[...rows.values()];
+  if(folio.heroOrder){
+    const rank=new Map(folio.heroOrder.map((key,i)=>[key,i]));
+    const position=row=>rank.get(slotKey(row))??rank.size;
+    ordered.sort((a,b)=>position(a)-position(b));
+  }
+  return ordered;
+}
+
+export function carouselSlides(folio,photos,collections){
+  return carouselRows(folio,photos,collections).filter(row=>row.photo)
+    .map(({photo,series,automatic})=>({photo,series,automatic}));
 }

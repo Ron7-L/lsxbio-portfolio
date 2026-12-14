@@ -2,8 +2,8 @@ import {esc as e,media} from './shared.js';
 import {fonts,roleMap,orderedModules,photoRefs,mergeUploadOrder,MAX_GALLERIES,MAX_GALLERY_PHOTOS} from './composition.js';
 import {choosePhotos} from './media-picker.js';
 import {showChoices,bindCardDrag,moveCard,animateReorder} from './dashboard-controls.js';
-import {heroSelection,setHeroSelection,replaceHeroPhoto,carouselSlides,sectionCaptions} from './carousel.js';
-import {studioPreview,studioCatalog} from './studio-preview.js';
+import {heroSelection,replaceHeroPhoto,setCarouselOrder,sectionCaptions} from './carousel.js';
+import {studioPreview,studioCarousel,appendToCarousel} from './studio-preview.js';
 export {mountFolioEditor};
 
 const house={lakeside:'湖畔暮色',garden:'园林',court:'庭院',water:'山湖',wood:'林间'};
@@ -77,7 +77,7 @@ function mountFolioEditor(form,value,entries,openTheme){
    restoreList.innerHTML=f.removedModules.map(id=>button('restore','重新添加'+e(name(id)),'data-restore="'+e(id)+'"')).join('');
    el.querySelector('.module-rows').innerHTML=availableModules().map((id,pos)=>{
      const m=f.modules.find(m=>m.id===id),i=f.moduleOrder.indexOf(id);
-     const src=id==='hero'?f.heroImage:m?m.photos[0]:f[id].find(c=>c.visible)?.image;
+     const src=id==='hero'?studioCarousel(f,entries).rows.find(r=>r.photo)?.id:m?m.photos[0]:f[id].find(c=>c.visible)?.image;
      const meta=id==='hero'?'固定首屏':m?m.photos.length+' 张照片':f[id].filter(c=>c.visible).length+' 张卡片';
      return `<article class="module-row" data-row="${e(id)}" data-key="${e(id)}" data-drop="module" ${i>=0?'draggable="true" data-drag="module"':''}><button type="button" class="module-select" data-module-id="${e(id)}" aria-pressed="${active===id}"><span class="module-thumb">${thumbnail(src)}<i class="position">${String(pos+1).padStart(2,'0')}</i></span><strong>${e(name(id))}</strong><small>${f.hiddenModules.includes(id)?'已隐藏 · ':''}${meta}</small></button>${i>=0?'<div class="module-sort">'+button('up','←','aria-label="前移模块" '+(i===0?'disabled':''))+button('down','→','aria-label="后移模块" '+(i===f.moduleOrder.length-1?'disabled':''))+'</div>':''}</article>`;
    }).join('');
@@ -102,11 +102,11 @@ function mountFolioEditor(form,value,entries,openTheme){
    return `${field('title','模块标题',m.title,60)}${field('intro','模块说明',m.intro,300,true)}<label>图片布局<select data-layout>${options([['grid','照片网格'],['wide','通栏大图']],m.layout)}</select></label><div class="subhead"><h3>模块照片 <small>${m.photos.length} / ${MAX_GALLERY_PHOTOS}</small></h3>${button('photos','选片 / 上传')}</div>
     <div class="placed-photos" data-drop="gallery" data-key="${e(m.id)}"><button class="asset-place" type="button" data-drop="gallery" data-key="${e(m.id)}">放入所选照片</button>${m.photos.map((id,i)=>`<div draggable="true" data-drag="gallery-photo" data-drop="gallery-photo" data-key="${i}" data-photo-row="${i}">${thumbnail(id)}<span>${e(row(id)?.draft.title||'作品')}</span>${button('photo-up','↑',`aria-label="照片上移" ${i===0?'disabled':''}`)}${button('photo-down','↓',`aria-label="照片下移" ${i===m.photos.length-1?'disabled':''}`)}${button('unplace','×','aria-label="移出照片"')}</div>`).join('')||'<p class="note">从作品库选片，也可以直接上传。</p>'}</div>`;
  }
+ let playlist=[];
  function heroFields(){
-   const selected=heroSelection(f);
-   const {photos,collections}=studioCatalog(f,entries);
-   const slides=carouselSlides(f,photos,collections);
-   const byPhoto=new Map(slides.map((s,index)=>[s.photo.id,{...s,index}]));
+   const {rows:slots,collections}=studioCarousel(f,entries);
+   playlist=slots;
+   const slides=slots.filter(s=>s.photo);
    const groups=new Map(slides.filter(s=>s.series).map(s=>[s.series.id,s.series]));
    const groupLabel=c=>c.title+' · '+c.photos.length+' 幅';
    if(!groups.has(captionSection))captionSection=groups.keys().next().value||'';
@@ -121,12 +121,13 @@ function mountFolioEditor(form,value,entries,openTheme){
      ${field(prefix+'subtitle','副标题',copy.subtitle,60,false,copy.subtitle===undefined?autoTitle:'')}
      ${field(prefix+'inscription','底部题记',copy.inscription,30,false,copy.inscription===undefined&&copy.subtitle?autoTitle:'')}`:'';
    // Keep unavailable selections editable without giving them a playback number.
-   const ids=[...selected,...slides.filter(s=>s.automatic).map(s=>s.photo.id)];
-   const rows=ids.map((id,i)=>{
-     const slide=byPhoto.get(id);
-     const label=slide?(slide.index===0?'首图':'第 '+(slide.index+1)+' 张')+' · '+(slide.series?groupLabel(slide.series):'未分组'):'未参与轮播';
-     if(slide?.automatic)return `<div class="hero-slot">${photoSlot(null,id,label)}<small class="cover-source" title="随子版块封面更新">系列封面</small></div>`;
-     return `<div class="hero-slot" draggable="true" data-drag="hero" data-drop="hero" data-key="${i}">${photoSlot('hero:'+i,id,label)}<div class="slot-sort">${button('hero-up','↑','aria-label="轮播前移" '+(i===0?'disabled':''))}${button('hero-down','↓','aria-label="轮播后移" '+(i===selected.length-1?'disabled':''))}${button('hero-remove','×','aria-label="移出轮播选片"')}</div></div>`;
+   let position=0;
+   const rows=slots.map(({id,photo,series,automatic,selectionIndex},i)=>{
+     if(photo)position++;
+     const label=photo?(position===1?'首图':'第 '+position+' 张')+' · '+(series?groupLabel(series):'未分组'):'未参与轮播';
+     const slot=photoSlot(automatic?null:'hero:'+selectionIndex,id,label);
+     const end=automatic?'<small class="cover-source" title="随子版块封面更新">封面</small>':button('hero-remove','×','aria-label="移出轮播选片"');
+     return `<div class="hero-slot" draggable="true" data-drag="hero" data-drop="hero" data-key="${i}">${slot}<div class="slot-sort">${button('hero-up','↑','aria-label="轮播前移" '+(i===0?'disabled':''))}${button('hero-down','↓','aria-label="轮播后移" '+(i===slots.length-1?'disabled':''))}${end}</div></div>`;
    }).join('');
    return `<div class="subhead hero-heading"><h3>轮播选片 <small>共 ${slides.length} 张</small></h3>${button('hero-add','＋ 添加照片','data-drop="hero-add"')}</div>
      <div class="slots">${rows}</div>
@@ -244,9 +245,9 @@ function mountFolioEditor(form,value,entries,openTheme){
    if(op==='manage-theme'){openTheme(f[active][cardIndex].target);return}
    if(op==='hero-add'){
      if(armedAsset){place(armedAsset,b);return}
-     const ids=heroSelection(f);
+     const ids=playlist.map(r=>r.id);
      const added=await choosePhotos({entries,title:'添加轮播照片',multiple:true,exclude:ids});
-     if(added?.length){setHeroSelection(f,[...ids,...added]);refresh()}
+     if(added?.length){appendToCarousel(f,entries,added);refresh()}
      return;
    }
    if(pick?.startsWith('hero:')){
@@ -256,7 +257,7 @@ function mountFolioEditor(form,value,entries,openTheme){
      return;
    }
    if(op==='hero-remove'){
-     replaceHeroPhoto(f,Number(b.closest('[data-drag=hero]').dataset.key),'');refresh();return;
+     replaceHeroPhoto(f,playlist[b.closest('[data-drag=hero]').dataset.key].selectionIndex,'');refresh();return;
    }
    if(pick||op==='photos'){
      const card=pick==='card'?f[active][cardIndex]:null;
@@ -300,7 +301,7 @@ function mountFolioEditor(form,value,entries,openTheme){
  function sort(kind,from,to,trigger){
    animateReorder(el,kind,from,to,()=>{
      if(kind==='hero'){
-       const ids=heroSelection(f);moveCard(ids,from,to);setHeroSelection(f,ids);
+       moveCard(playlist,from,to);setCarouselOrder(f,playlist);
      }else if(kind==='module')moveCard(f.moduleOrder,from,to);
      else if(kind==='gallery-photo')moveCard(module().photos,from,to);
      else{moveCard(f[active],from,to);cardIndex=to}
@@ -310,14 +311,15 @@ function mountFolioEditor(form,value,entries,openTheme){
  }
  function canPlace(target){
    const kind=target.dataset.drop;
+   if(kind==='hero')return !playlist[target.dataset.key]?.automatic;
    return ['slot','hero','hero-add','card','gallery','gallery-photo'].includes(kind)||(kind==='module'&&f.modules.some(m=>m.id===target.dataset.key));
  }
  function place(id,target){
    const {drop:kind,key}=target.dataset;
    if(kind==='slot'&&key==='card')f[active][cardIndex].image=id;
    else if(kind==='slot'&&key.startsWith('hero:'))replaceHeroPhoto(f,Number(key.slice(5)),id);
-   else if(kind==='hero')replaceHeroPhoto(f,Number(key),id);
-   else if(kind==='hero-add')setHeroSelection(f,[...heroSelection(f),id]);
+   else if(kind==='hero')replaceHeroPhoto(f,playlist[key].selectionIndex,id);
+   else if(kind==='hero-add')appendToCarousel(f,entries,[id]);
    else if(kind==='card'){cardIndex=Number(key);f[active][cardIndex].image=id}
    else{
      const m=kind==='gallery-photo'?module():f.modules.find(m=>m.id===key);

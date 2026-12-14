@@ -4,7 +4,7 @@ import {initialFolio,cleanFolio} from '../lib/folio.mjs';
 import * as local from '../public/carousel.js';
 import * as packaged from '../cloudflare/assets/carousel.js';
 import catalog from '../cloudflare/assets/data/catalog.json' with {type:'json'};
-import {studioCatalog} from '../public/studio-preview.js';
+import {studioCatalog,studioCarousel,appendToCarousel} from '../public/studio-preview.js';
 import {orderedModules,photoRefs,newPhotoRefs} from '../public/composition.js';
 
 const {heroSelection,setHeroSelection,replaceHeroPhoto,carouselSlides}=local;
@@ -45,6 +45,49 @@ test('manual carousel survives editing past three and uses the same deduplicated
  assert.throws(()=>cleanFolio({...f,extraHeroImages:['demo']},{str,get,fail:()=>{throw Error()}}));
  assert.throws(()=>cleanFolio({...f,extraHeroImages:['one']},{str,get,fail:()=>{throw Error()}}));
  assert.deepEqual(carouselSlides(initialFolio(),[],[]),[]);
+});
+
+test('linked covers move in both directions, survive saving and follow their section in every preview',()=>{
+ const f=initialFolio();
+ setHeroSelection(f,['snow','lake','ridge']);
+ const sections=[
+   {id:'mountains',title:'云南风光',photos:['snow','lake','ridge'],cover:'snow'},
+   {id:'birds',title:'枝头有鸟',photos:['bird','nest'],cover:'bird'}
+ ];
+ const entries=[
+   {kind:'layout',live:{collections:sections.map(c=>c.id)}},
+   ...sections.map(({id,...live})=>({id,kind:'collection',live})),
+   ...['snow','lake','ridge','bird','nest','extra'].map(id=>({id,kind:'photo',live:{title:id,demo:false},draft:{demo:false}}))
+ ];
+ const save=value=>cleanFolio(JSON.parse(JSON.stringify(value)),{str,get:id=>entries.find(r=>r.id===id),fail:(_,msg)=>{throw Error(msg)}});
+ const check=(value,expected)=>{
+   const {photos,collections}=studioCatalog(value,entries);
+   assert.deepEqual(studioCarousel(value,entries).rows.map(r=>r.id),expected);
+   for(const site of [local,packaged])assert.deepEqual(site.carouselSlides(value,photos,collections).map(r=>r.photo.id),expected);
+ };
+ check(f,['snow','lake','ridge','bird']);
+ const rows=studioCarousel(f,entries).rows;
+ rows.splice(3,0,rows.splice(2,1)[0]);
+ local.setCarouselOrder(f,rows);
+ check(save(f),['snow','lake','bird','ridge']);
+ rows.unshift(rows.splice(2,1)[0]);
+ local.setCarouselOrder(f,rows);
+ const saved=save(f);
+ check(saved,['bird','snow','lake','ridge']);
+ assert.deepEqual(heroSelection(saved),['snow','lake','ridge']);
+ entries.find(r=>r.id==='birds').live.cover='nest';
+ check(saved,['nest','snow','lake','ridge']);
+ const first=studioCarousel(saved,entries).rows[0];
+ assert.equal(local.bannerFor(first,saved,{}).title,'枝头有鸟');
+ assert.equal(local.bannerFor(first,saved,{}).count,2);
+ appendToCarousel(saved,entries,['extra','nest']);
+ check(save(saved),['nest','snow','lake','ridge','extra']);
+ replaceHeroPhoto(saved,studioCarousel(saved,entries).rows[2].selectionIndex,'ridge');
+ check(save(saved),['nest','snow','ridge','lake','extra']);
+ replaceHeroPhoto(saved,studioCarousel(saved,entries).rows[3].selectionIndex,'');
+ check(save(saved),['nest','snow','ridge','extra']);
+ assert.throws(()=>save({...saved,heroOrder:['birds','birds']}));
+ assert.throws(()=>save({...saved,heroOrder:['unknown']}));
 });
 
 test('banner uses the current child section for manual photos and automatic covers, including the studio preview',()=>{

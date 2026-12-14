@@ -1,6 +1,7 @@
 import {mountExhibition} from './exhibition.js';
 import {esc as e,media} from './shared.js';
 import {applyType,roleMap,newPhotoRefs} from './composition.js';
+import {carouselRows,setCarouselOrder} from './carousel.js';
 export {studioPreview};
 
 export function studioCatalog(folio,entries,active='hero'){
@@ -14,6 +15,18 @@ export function studioCatalog(folio,entries,active='hero'){
   const visible=new Set(photos.map(p=>p.id));
   const collections=order.map(id=>entries.find(r=>r.id===id)).filter(r=>r?.live).map(r=>({...r.live,id:r.id,photos:r.live.photos.filter(id=>visible.has(id))})).filter(c=>c.photos.length);
   return {folio:inspectedFolio,photos,collections,themes:entries.filter(r=>r.kind==='theme').map(r=>({id:r.id,...r.live}))};
+}
+
+export function studioCarousel(folio,entries){
+  const {photos,collections}=studioCatalog(folio,entries);
+  return {rows:carouselRows(folio,photos,collections),collections};
+}
+
+export function appendToCarousel(folio,entries,ids){
+  const {rows}=studioCarousel(folio,entries);
+  const existing=new Set(rows.map(r=>r.id));
+  const added=[...new Set(ids)].filter(id=>!existing.has(id));
+  if(added.length)setCarouselOrder(folio,[...rows,...added.map(id=>({id}))]);
 }
 
 function studioPreview(host,entries,onText){
@@ -56,8 +69,9 @@ function studioPreview(host,entries,onText){
    unmountExhibition=undefined;
    const {folio:inspectedFolio,photos,collections,themes}=studioCatalog(folio,entries,active);
    if(active==='inner'){
-     const c=collections.find(c=>c.photos.includes(folio.heroImage))||collections[0];
-     const p=photos.find(p=>p.id===folio.heroImage)||photos[0];
+     const first=carouselRows(folio,photos,collections).find(r=>r.photo);
+     const c=first?.series||collections[0];
+     const p=first?.photo||photos[0];
      art.innerHTML=`<section class="inner"><div class="sectiontitle"><h1>${e(c?.title||'作品集')}</h1><span>Collection</span></div><p class="lead">${e(c?.intro||'')}</p>${p?`<article class="workcard"><img style="width:100%;max-height:280px;object-fit:cover" alt="" src="${media(p.id,'cover')}"><h3>${e(p.title)}</h3><p class="photo-caption">${e(p.notes)}</p></article><div class="detail-heading"><div><span class="place">${e(p.location||'拍摄地点')}</span><time class="taken">${e(p.taken||'拍摄年月')}</time></div></div>`:''}</section>`;
      applyType(art,'inner',folio.textStyles.inner);
    }else{

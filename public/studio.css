@@ -138,5 +138,5 @@ button.delete-control:hover,button.delete-control:focus-visible{color:#ffe0db;bo
 .hero-heading+.slots{margin-block:4px 12px;grid-template-columns:minmax(0,1fr)}
 .hero-slot .slot-sort{display:flex;gap:2px;flex:none}.hero-slot .slot-sort button{width:28px;height:30px}
 .hero-slot .slot small{overflow-wrap:anywhere}
-.hero-slot .cover-source{flex:none;margin-inline:6px;font-size:11px;color:var(--muted)}
-@media(pointer:coarse){.hero-slot .slot-sort button{width:36px;height:44px}}
+.hero-slot .cover-source{display:grid;place-items:center;width:28px;font-size:11px;color:var(--muted)}
+@media(pointer:coarse){.hero-slot .slot-sort button,.hero-slot .cover-source{width:36px;height:44px}}

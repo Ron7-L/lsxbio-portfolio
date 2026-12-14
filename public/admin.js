@@ -1,4 +1,5 @@
-import {heroSelection,setHeroSelection,replaceHeroPhoto} from './carousel.js';
+import {carouselSlides,replaceHeroPhoto} from './carousel.js';
+import {studioCarousel,appendToCarousel} from './studio-preview.js';
 import {showChoices,bindCardDrag,moveCard,animateReorder,installCardLight} from './dashboard-controls.js';
 import {newPhotoRefs,mergeUploadOrder,MAX_GALLERY_PHOTOS} from './composition.js';
 import {openUpload} from './upload-dialog.js';
@@ -40,7 +41,7 @@ function login(){
  studio?.destroy();studio=null;
  if(remoteAdmin){mountEmailLogin(root,brand(),reload);return}
  root.innerHTML='<div class="login-brand">'+brand()+'</div><section class="login-wrap"><div class="login-art" aria-hidden="true"></div><section class="login"><h1>登录摄影工作室</h1><p>打开项目内的 <code>.local/admin-password.txt</code>，输入首次启动时生成的本机口令。</p><form id="login"><label>管理口令<input name="password" type="password" required autocomplete="current-password"></label><button class="solid">登录</button></form><p id="status" role="status"></p></section></section>';
- const art=root.querySelector('.login-art');api('/api/catalog').then(c=>{const photo=c.photos.find(p=>p.id===c.folio.heroImage&&!p.demo);if(!photo||!art.isConnected)return;const img=new Image();img.alt='';img.src=media(photo.id,'cover');art.append(img);const title=document.createElement('span');title.textContent=photo.title;art.append(title)}).catch(()=>{});
+ const art=root.querySelector('.login-art');api('/api/catalog').then(c=>{const photo=carouselSlides(c.folio,c.photos,c.collections)[0]?.photo;if(!photo||!art.isConnected)return;const img=new Image();img.alt='';img.src=media(photo.id,'cover');art.append(img);const title=document.createElement('span');title.textContent=photo.title;art.append(title)}).catch(()=>{});
  listen('#login','submit',async ev=>{ev.preventDefault();await api('/api/login','POST',{password:ev.target.elements.password.value});await reload()});
 }
 function studioToolbar(){
@@ -56,7 +57,8 @@ function studioToolbar(){
 function render(){
  studio?.destroy();studio=null;formDirty=false;syncPlacement=()=>{};refreshAfterUpload=()=>{};
  const nav=(keys)=>keys.map(k=>'<button type="button" data-tab="'+k+'" aria-current="'+(k===tab?'page':'false')+'">'+navIcon(k)+'<span>'+tabs[k]+'</span></button>').join('');
- const hero=get(get('folio')?.live?.heroImage);
+ const liveHome=get('folio')?.live;
+ const hero=liveHome&&get(studioCarousel(liveHome,model.entries).rows.find(r=>r.photo)?.id);
  if(hero)document.body.style.setProperty('--workspace-image','url("'+media(hero.id)+'")');
  root.innerHTML='<div class="shell"><aside class="sidebar">'+brand()+'<nav class="side" aria-label="工作室导航"><div class="nav-label">内容管理</div>'+nav(['folio','photos','collections','layout'])+'<div class="nav-label">设置</div>'+nav(['site','discussion'])+'</nav><div class="side-foot">'+(hero?'<a href="/" class="current-cover"><img alt="" src="'+media(hero.id)+'"><span><small>当前首页首图</small><strong>'+e(hero.live?.title||hero.draft.title)+'</strong></span></a>':'')+'<button type="button" id="logout">退出登录</button></div></aside><section class="panel" data-panel="'+tab+'">'+studioToolbar()+'<div class="page-heading"><div><h1>'+tabs[tab]+'</h1><p>'+hints[tab]+'</p></div><div class="page-actions"></div></div><p id="status" role="status"></p><div id="region"></div></section></div>';
  root.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(b.dataset.tab===tab||!canLeave())return;tab=b.dataset.tab;history.replaceState(null,'','#'+tab);render()});listen('#logout','click',async()=>{if(!canLeave())return;await api('/api/logout','POST');login()});
@@ -134,7 +136,7 @@ async function savePlacement(folio,slot,ids){
  }else if(type==='plates'||type==='details'){
    value[type][Number(key)].image=ids[0];
  }else if(type==='hero'){
-   if(key==='append')setHeroSelection(value,[...heroSelection(value),...ids]);
+   if(key==='append')appendToCarousel(value,model.entries,ids);
    else replaceHeroPhoto(value,Number(key),ids[0]);
  }else throw Error('请选择放置位置。');
  const result=await api('/api/admin/entries/folio','POST',{action:'draft',rev:folio.rev,value});
@@ -142,7 +144,7 @@ async function savePlacement(folio,slot,ids){
 }
 function placementFields(photo){
  const f=get('folio')?.draft;if(!f)return '';
- const hero=photo.draft.demo||f.removedModules?.includes('hero')?'':'<optgroup label="首页轮播"><option value="hero:append">追加到轮播末尾</option>'+heroSelection(f).map((id,i)=>'<option value="hero:'+i+'">更换'+(i===0?'首图':'第 '+(i+1)+' 张')+'</option>').join('')+'</optgroup>';
+ const hero=photo.draft.demo||f.removedModules?.includes('hero')?'':'<optgroup label="首页轮播"><option value="hero:append">追加到轮播末尾</option>'+studioCarousel(f,model.entries).rows.filter(r=>r.photo).map((r,i)=>r.automatic?'':'<option value="hero:'+r.selectionIndex+'">更换'+(i===0?'首图':'第 '+(i+1)+' 张')+'</option>').join('')+'</optgroup>';
  const sections=photo.draft.demo?'':sectionOptions(photo.id);
  const cards=['plates','details'].filter(group=>!f.removedModules?.includes(group)).map(group=>'<optgroup label="'+(group==='plates'?'竖排系列':'影像选页')+'">'+f[group].map((c,i)=>'<option value="'+group+':'+i+'">'+e(get(c.target)?.draft.title||c.title)+'</option>').join('')+'</optgroup>').join('');
  return '<div class="photo-placement"><label>作品展示位置<select id="photo-place"><option value="">选择位置</option>'+sections+galleryDestinations()+hero+cards+'</select></label><button type="button" id="place-button">放入所选位置</button></div>';
