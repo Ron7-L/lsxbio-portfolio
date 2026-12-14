@@ -13,8 +13,11 @@ export function studioCatalog(folio,entries,active='hero'){
   const photos=photoRows.filter(r=>r.live||adding.has(r.id)).map(r=>({id:r.id,...(r.live||r.draft)}));
   const order=entries.find(r=>r.kind==='layout')?.live.collections||[];
   const visible=new Set(photos.map(p=>p.id));
-  const collections=order.map(id=>entries.find(r=>r.id===id)).filter(r=>r?.live).map(r=>({...r.live,id:r.id,photos:r.live.photos.filter(id=>visible.has(id))})).filter(c=>c.photos.length);
-  return {folio:inspectedFolio,photos,collections,themes:entries.filter(r=>r.kind==='theme').map(r=>({id:r.id,...r.live}))};
+  // Show the linked names in the editor while keeping the actual preview's photo membership.
+  const collections=order.map(id=>entries.find(r=>r.id===id)).filter(r=>r?.live).map(r=>({...r.live,id:r.id,
+    title:r.draft?.themeId===r.live.themeId?r.draft?.title||r.live.title:r.live.title,
+    photos:r.live.photos.filter(id=>visible.has(id))})).filter(c=>c.photos.length);
+  return {folio:inspectedFolio,photos,collections,themes:entries.filter(r=>r.kind==='theme').map(r=>({id:r.id,...r.live,title:r.draft?.title||r.live?.title}))};
 }
 
 export function studioCarousel(folio,entries){

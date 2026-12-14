@@ -26,6 +26,70 @@ export function revealPhoto(photos,id){
   Object.assign(filters,{query:'',state:'',collection:'',page:Math.max(0,Math.floor(index/pageSize))});
 }
 
+export function filterLibraryBySection(id){
+  Object.assign(filters,{query:'',state:'',collection:id,page:0});
+}
+
+// Reserve photos in other drafts and in other submitted sections, just like the server.
+export function sectionLibraryRows(entries,sectionId,selected,additions=new Set()){
+  const reserved=new Map(),included=new Set(selected);
+  for(const row of entries){
+    if(row.kind!=='collection'||row.id===sectionId)continue;
+    for(const key of ['draft','live']){
+      const owner=row[key];
+      for(const id of owner?.photos||[])if(!reserved.has(id))reserved.set(id,owner.title);
+    }
+  }
+  const buckets=[[],[],[]];
+  for(let i=entries.length-1;i>=0;i--){
+    const row=entries[i];
+    if(row.kind!=='photo'||row.draft.demo!==false)continue;
+    const owner=reserved.get(row.id),here=included.has(row.id);
+    // Newly picked images stay in place until the editor is saved.
+    buckets[owner?2:here&&!additions.has(row.id)?1:0].push({row,owner,here});
+  }
+  return buckets.flat();
+}
+
+export function mountSectionLibrary(host,entries,sectionId,getOrder,toggle){
+  let page=0;
+  const additions=new Set();
+  const search=host.querySelector('input');
+  const grid=host.querySelector('.library-grid');
+  const pager=host.querySelector('.library-pages');
+  function refresh(){
+    const query=search.value.trim().toLocaleLowerCase();
+    const rows=sectionLibraryRows(entries,sectionId,getOrder(),additions);
+    const matches=rows.filter(({row})=>[row.draft.title,row.draft.location].some(s=>s?.toLocaleLowerCase().includes(query)));
+    const pages=Math.ceil(matches.length/pageSize);
+    page=Math.min(page,Math.max(0,pages-1));
+    const available=rows.filter(r=>!r.owner&&!r.here).length;
+    host.querySelector('[role=status]').textContent=available?'可加入 '+available+' 幅':'暂无可加入的照片，可直接上传到此子版块。';
+    grid.innerHTML=matches.slice(page*pageSize,(page+1)*pageSize).map(({row,owner,here})=>{
+      const pending=additions.has(row.id)&&here;
+      const label=owner?'已归入「'+owner+'」':pending?'已选 · 取消':here?'已在本版块':'＋ 加入';
+      return `<button type="button" class="library-card" data-choose-photo="${esc(row.id)}" aria-pressed="${here}" ${owner||here&&!pending?'disabled':''}>
+        <img src="${media(row.id)}" alt="" loading="lazy" decoding="async"><span>${esc(row.draft.title)}</span><small>${esc(label)}</small></button>`;
+    }).join('')||'<p class="note">没有匹配的作品。</p>';
+    pager.innerHTML=pages<2?'':`<button type="button" data-step="-1" ${page?'':'disabled'}>上一页</button><span>${page+1} / ${pages}</span><button type="button" data-step="1" ${page+1===pages?'disabled':''}>下一页</button>`;
+  }
+  grid.onclick=ev=>{
+    const b=ev.target.closest('[data-choose-photo]');
+    if(!b||b.disabled)return;
+    const id=b.dataset.choosePhoto;
+    const adding=!getOrder().includes(id);
+    if(!adding&&!additions.has(id))return;
+    if(adding)additions.add(id);else additions.delete(id);
+    toggle(id,adding);refresh();
+    grid.querySelector('[data-choose-photo="'+id+'"]')?.focus({preventScroll:true});
+  };
+  pager.onclick=ev=>{const b=ev.target.closest('[data-step]');if(b){page+=Number(b.dataset.step);refresh()}};
+  search.oninput=()=>{page=0;refresh()};
+  search.onkeydown=ev=>{if(ev.key==='Enter')ev.preventDefault()};
+  refresh();
+  return refresh;
+}
+
 export function photoLibraryMarkup() {
   return `<section class="library" aria-label="作品筛选">
     <div class="library-filters">
@@ -33,16 +97,17 @@ export function photoLibraryMarkup() {
       <label>发布状态<select id="library-state"><option value="">全部状态</option>${Object.entries(stateLabels).map(([value, label]) => '<option value="'+value+'">'+label+'</option>').join('')}</select></label>
       <label>所属子版块<select id="library-series"></select></label>
     </div>
-    <div class="library-summary"><span id="library-count" role="status"></span><button type="button" id="clear-filters">清除筛选</button></div>
+    <div class="library-summary"><span id="library-count" role="status"></span><button type="button" id="edit-filtered-section" hidden></button><button type="button" id="clear-filters">清除筛选</button></div>
     <div class="library-grid" id="library-grid"></div>
     <nav class="library-pages" aria-label="作品库分页" id="library-pages"></nav>
   </section>`;
 }
 
-export function mountPhotoLibrary(host, photos, collections, activeId, onSelect, sectionPath) {
+export function mountPhotoLibrary(host, photos, collections, activeId, onSelect, sectionPath, onSection) {
   const search = host.querySelector('#library-search');
   const state = host.querySelector('#library-state');
   const series = host.querySelector('#library-series');
+  const editSection = host.querySelector('#edit-filtered-section');
   const grid = host.querySelector('#library-grid');
   const pager = host.querySelector('#library-pages');
   const collectionPhotos = new Map(collections.map(c => [c.id, new Set(c.draft.photos)]));
@@ -69,6 +134,12 @@ export function mountPhotoLibrary(host, photos, collections, activeId, onSelect,
     const editor=host.querySelector('#edit');
     if(editor)editor.hidden=!matches.some(entry=>entry.id===activeId);
     host.querySelector('#library-count').textContent = matches.length+' 幅作品';
+    const section=collections.find(c=>c.id===filters.collection);
+    editSection.hidden=!section||!onSection;
+    if(!editSection.hidden){
+      editSection.textContent='管理「'+section.draft.title+'」';
+      editSection.onclick=()=>onSection(section);
+    }
     grid.innerHTML = slice.map(entry => {
       const p=entry.draft;
       return `<button type="button" class="library-card" data-photo="${esc(entry.id)}" data-publication="${publicationState(entry)}" aria-pressed="${entry.id===activeId}">

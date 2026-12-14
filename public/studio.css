@@ -24,6 +24,19 @@
 .card-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.card-strip button{padding:2px;overflow:hidden}.card-strip img{width:100%;display:block;aspect-ratio:1.35;object-fit:cover;border-radius:5px}
 .card-strip button span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:1.9}
 .card-actions{display:flex;gap:4px}
+.linked-names{margin:12px 0;border-radius:12px;border:1px solid var(--stroke);background:linear-gradient(125deg,#dec18210,transparent),#11192750;padding:2px 9px}
+.linked-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px}
+.linked-row>button:first-child{display:grid;grid-template-columns:minmax(0,1fr) 16px;gap:2px;text-align:left;background:transparent;border:0;align-items:center;padding:7px 0}
+.linked-row>button:first-child:hover strong{color:var(--gold)}
+.linked-row strong{grid-column:1;overflow-wrap:anywhere;font-weight:550;line-height:1.35}
+.linked-row svg{grid-column:2;grid-row:1/3;color:var(--muted)}
+.linked-row [data-op=rename-entry]{padding:5px 10px;font-size:12px;color:var(--gold)}
+.linked-children{max-height:178px;overflow:auto;scrollbar-width:thin}
+.linked-children .linked-row{border-top:1px solid var(--stroke);padding-left:16px;position:relative}
+.linked-children .linked-row::before{content:"";position:absolute;left:2px;top:21px;width:7px;height:8px;border:solid var(--edge);border-width:0 0 1px 1px;border-bottom-left-radius:3px}
+.linked-children>[data-op=manage-theme]{display:flex;align-items:center;justify-content:space-between;width:100%;font-size:12px;margin-bottom:7px}
+.hero-auto-copy [data-op=rename-entry]{margin-top:6px;color:var(--gold)}
+@media(pointer:coarse){.linked-row [data-op=rename-entry]{min-height:42px}}
 .card-actions [data-pick=card]{color:var(--gold);background:var(--gold-soft);padding-inline:11px;margin-right:3px}
 .asset-armed .card-actions [data-pick=card]{outline:1px dashed var(--gold);outline-offset:-2px}
 @media(max-width:680px),(pointer:coarse){.card-actions button{min-width:40px;min-height:44px}}

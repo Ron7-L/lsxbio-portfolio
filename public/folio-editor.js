@@ -4,13 +4,14 @@ import {choosePhotos} from './media-picker.js';
 import {showChoices,bindCardDrag,moveCard,animateReorder} from './dashboard-controls.js';
 import {heroSelection,replaceHeroPhoto,setCarouselOrder} from './carousel.js';
 import {studioPreview,studioCarousel,appendToCarousel,heroTextContext} from './studio-preview.js';
+import {homeCard,linkedNames,renameEntry} from './section-manager.js';
 export {mountFolioEditor};
 
 const house={lakeside:'湖畔暮色',garden:'园林',court:'庭院',water:'山湖',wood:'林间'};
 const coreNames={hero:'首页轮播',inner:'内页文字'};
 const seriesNames={plates:'plateTitle',details:'detailTitle'};
 let lastActive='hero';
-function mountFolioEditor(form,value,entries,openTheme){
+function mountFolioEditor(form,value,entries,openTheme,focusTheme,cacheEntry){
  const f=structuredClone(value);
  f.modules??=[];f.textStyles??={};f.moduleOrder=orderedModules(f);f.hiddenModules??=[];
  const el=form.querySelector('.folio-config');
@@ -163,7 +164,7 @@ function mountFolioEditor(form,value,entries,openTheme){
    input.setCustomValidity('请填写系列名称。');input.reportValidity();
    return false;
  }
- const themeTitle=card=>row(card.target)?.live?.title||card.title;
+ const themeTitle=card=>row(card.target)?.draft?.title||row(card.target)?.live?.title||card.title;
  function newThemeOptions(){
    const used=new Set([...f.plates,...f.details,...value.plates,...value.details].map(c=>c.target));
    return entries.filter(p=>p.kind==='theme'&&p.live&&!used.has(p.id));
@@ -177,8 +178,8 @@ function mountFolioEditor(form,value,entries,openTheme){
    <div class="subhead"><h3>编辑卡片</h3><div class="card-actions">${pickImage}${button('card-up','←',`aria-label="卡片向前" ${cardIndex===0?'disabled':''}`)}${button('card-down','→',`aria-label="卡片向后" ${cardIndex===cards.length-1?'disabled':''}`)}</div></div>
    <div class="card-strip">${cards.map((c,i)=>`<button type="button" draggable="true" data-drag="card" data-drop="card" data-key="${i}" data-card-select="${i}" title="${e(themeTitle(c))}" aria-pressed="${i===cardIndex}">${thumbnail(c.image)}<span>${e(themeTitle(c))}</span></button>`).join('')}</div>
    ${unavailable?'<p class="note">配图「'+e(title)+'」已下架，请换图或重新发布作品。</p>':''}
+   ${linkedNames(entries,card.target)}
    ${toggle('card','显示这张卡片',card.visible)}${field('card.caption','卡片题注',card.caption,52)}
-   ${button('manage-theme','管理「'+e(themeTitle(card))+'」的子版块')}
    ${unused.length?`<details class="section-copy"><summary>为未展示的主题设置入口</summary><p class="note">选择新主题并为它选配图，确认后替换当前卡片。</p><div class="choice-pills">${unused.map(t=>button('new-theme-cover',e(t.live.title),'data-theme="'+e(t.id)+'"')).join('')}</div></details>`:''}`;
  }
  function content(){
@@ -201,8 +202,9 @@ function mountFolioEditor(form,value,entries,openTheme){
    let content;
    if(role==='series'||(slide&&role==='title')||!copy){
      const value=role==='series'?(section?'浏览全组 · '+banner.count+' 幅':'无系列入口'):banner[role];
-     const hint=section?(role==='series'?'作品数随子版块更新。':'在「主题与子版块」中修改名称。'):slide?'未分组作品只显示作品名。':'选用已分组的照片后显示。';
-     content=`<div class="hero-auto-copy"><strong>${e(value||'未显示')}</strong><p class="note">${hint}</p></div>`;
+     const hint=section?(role==='series'?'作品数随子版块更新。':'标题取自照片所属的子版块。'):slide?'未分组作品只显示作品名。':'选用已分组的照片后显示。';
+     content=`<div class="hero-auto-copy"><strong>${e(value||'未显示')}</strong><p class="note">${hint}</p>
+       ${section&&role==='title'?button('rename-entry','修改子版块名称','data-entry="'+e(section)+'"'):''}</div>`;
    }else{
      const key=(section?'caption.':'')+role;
      const label=(section?slide.series.title+' · ':'')+part;
@@ -221,6 +223,7 @@ function mountFolioEditor(form,value,entries,openTheme){
    const card=isCards()?f[active][cardIndex]:null;
    const top=active==='hero'?heroTextFields(roles):`${card?`<label>应用范围<select data-scope>${options([['module','整个模块'],['card','当前卡片 · '+themeTitle(card)]],scope)}</select></label>`:''}<label>要调整的文字<select data-role>${roles}</select></label>`;
    return `${top}${card&&role==='title'?seriesNameField():''}
+   ${card&&role==='cardTitle'?linkedNames(entries,card.target):''}
    ${toggle('text',active==='hero'?'显示'+roleMap.hero[role][0]:'显示这处文字',s.visible!==false)}<label>字体<select data-type="font">${options(Object.entries(fonts).map(([k,[n]])=>[k,n]),s.font||'default')}</select></label>
    <div class="type-sizes">${numeric('desktop','桌面字号')}${numeric('mobile','手机字号')}</div>
    <div class="color-line"><label>文字颜色<input type="color" data-type="color" value="${s.color||'#e4c794'}"></label>${button('auto-color',s.color?'恢复原色':'沿用原色')}</div>${button('reset-type','恢复这处文字的默认设置','class="quiet"')}`;
@@ -320,7 +323,23 @@ function mountFolioEditor(form,value,entries,openTheme){
    }
    if(b.hasAttribute('data-card-select')){cardIndex=Number(b.dataset.cardSelect);inspector();return}
    const pick=b.dataset.pick,op=b.dataset.op,m=module();
-   if(op==='manage-theme'){openTheme(f[active][cardIndex].target);return}
+   if(op==='manage-theme'){openTheme(f[active][cardIndex].target,b.dataset.entry);return}
+   if(op==='rename-entry'){
+     const entry=row(b.dataset.entry);
+     if(!entry)return;
+     renameEntry(entry,(result,stage)=>{
+       cacheEntry(result);
+       // A new destination must retain the current live title until the homepage draft is saved.
+       if(result.kind==='theme'&&!homeCard(value,result.id)){
+         const link=homeCard(f,result.id);
+         if(link)link.card.title=result.live.title;
+       }
+       const top=body.scrollTop;
+       inspector();body.scrollTop=top;updatePreview();
+       tell(stage==='draft'?'名称已保存为草稿。':'名称已提交到预览。');
+     });
+     return;
+   }
    if(op==='new-theme-cover'){
      const theme=newThemeOptions().find(t=>t.id===b.dataset.theme);
      if(!theme)return;
@@ -435,7 +454,12 @@ function mountFolioEditor(form,value,entries,openTheme){
    if(kind==='module')sort(kind,f.moduleOrder.indexOf(key),f.moduleOrder.indexOf(to));
    else sort(kind,Number(key),Number(to));
  });
- select(active);
+ const linked=focusTheme&&homeCard(f,focusTheme);
+ select(linked?.group||active);
+ if(linked){
+   cardIndex=f[active].indexOf(linked.card);inspector();
+   if(stacked.matches)el.querySelector('.inspector').scrollIntoView({block:'start'});
+ }
  function appendUploaded(moduleId,photos){
    const target=f.modules.find(item=>item.id===moduleId);
    if(target){target.photos=mergeUploadOrder(target.photos,photos);moduleList();inspector();updatePreview()}

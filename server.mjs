@@ -130,6 +130,7 @@ async function storePhoto(id,name,bytes){
 }
 const publicFiles=new Map([['/','index.html'],['/admin','admin.html'],['/admin/','admin.html'],['/app.js','app.js'],['/admin.js','admin.js'],['/shared.js','shared.js'],['/styles.css','styles.css'],['/admin.css','admin.css'],['/favicon.svg','favicon.svg']]);
 publicFiles.set('/library.js','library.js');
+publicFiles.set('/section-manager.js','section-manager.js');
 publicFiles.set('/email-login.js','email-login.js');
 for(const name of ['exhibition.js','theme-pages.js','folio-editor.js','carousel.js','exhibition.css','composition.js','media-picker.js','studio-preview.js','studio.css','dashboard-controls.js','upload-dialog.js','series-filter.js','publication-dialog.js'])publicFiles.set('/'+name,name);
 for(const name of ['MaShanZheng-Regular.ttf','inscriptions.woff2','OFL.txt'])publicFiles.set('/fonts/'+name,'fonts/'+name);
@@ -295,6 +296,18 @@ const route=async(req,res,remote=false)=>{
     return send(200,{ok:true});
   }
   if(m==='POST'&&edit){const v=await json(req,edit[1]==='folio'?FOLIO_BODY_BYTES:undefined),r=get(edit[1]);if(!r || r.kind==='ads')fail(404,'内容不存在。');if(v.rev!==r.rev)fail(409,'内容已在其他窗口更新，请刷新后重试。');
+    // Inline renaming must not submit the section's other edits or pending photos.
+    if(v.action==='rename'){
+      if(!['theme','collection'].includes(r.kind)||!['draft','publish'].includes(v.stage))fail(400,'请选择主题或子版块和保存方式。');
+      const title=str(v.title,r.kind==='theme'?32:100,true);
+      const submit=v.stage==='publish';
+      if(submit&&!r.live)fail(409,'请先在「主题与子版块」提交此子版块到预览。');
+      if(submit&&r.kind==='collection'&&r.draft.themeId!==r.live.themeId)fail(409,'所属主题有未提交的修改，请在「主题与子版块」核对后提交。');
+      const result=db.prepare('UPDATE entries SET draft=?,live=?,rev=rev+1 WHERE id=? AND rev=?')
+        .run(JSON.stringify({...r.draft,title}),r.live?JSON.stringify(submit?{...r.live,title}:r.live):null,r.id,r.rev);
+      if(result.changes!==1)fail(409,'名称已在其他窗口更新，请刷新后重试。');
+      return send(200,{ok:true,entries:[get(r.id)]});
+    }
     if(!['draft','publish','hide'].includes(v.action))fail(400,'操作无效。');if(v.action==='hide'&&!['collection','photo'].includes(r.kind))fail(400,'此模块不支持下架。');
     const draft=clean(r.kind,v.value,r.draft);
     const live=v.action==='draft'?r.live:v.action==='publish'?draft:null;
