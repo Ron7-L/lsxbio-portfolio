@@ -11,6 +11,11 @@ const {heroSelection,setHeroSelection,replaceHeroPhoto,carouselSlides}=local;
 const str=(x,max,required=false)=>{assert.equal(typeof x,'string');assert(x.length<=max);if(required)assert(x.trim());return x.trim()};
 const fixture=()=>({ ...initialFolio(),modules:[{id:'m-snow',title:'雪山',intro:'',layout:'grid',photos:['draft-photo']}],textStyles:{'m-snow':{title:{font:'song',desktop:52,mobile:24,visible:false}}}});
 const clean=f=>cleanFolio(f,{str,get:id=>id==='draft-photo'?{kind:'photo',draft:{demo:false}}:undefined,fail:(status,msg)=>{throw new Error(msg)}});
+test('saving a legacy cover drops the removed link style and preserves the series link',()=>{
+ const f=initialFolio();
+ f.textStyles={hero:{enter:{visible:true},series:{visible:false}}};
+ assert.deepEqual(clean(f).textStyles.hero,{series:{visible:false}});
+});
 test('new galleries preserve exact typography and photo order, including old folios without galleries',()=>{
  const f=clean(fixture());assert.deepEqual(f.modules,fixture().modules);assert.deepEqual(f.textStyles,fixture().textStyles);assert.deepEqual(orderedModules(f),['plates','details','m-snow']);
  assert(photoRefs(f).includes('draft-photo'));f.hiddenModules=['m-snow'];assert(!photoRefs(f).includes('draft-photo'));assert.deepEqual(clean(initialFolio()).modules,[]);

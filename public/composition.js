@@ -4,7 +4,7 @@ export const MAX_GALLERY_PHOTOS=500;
 export {roleMap,fonts,orderedModules,photoRefs,newPhotoRefs,applyType};
 const panelFields={mark:['分节题字','.chapter-head h2 b'],title:['分节标题','.chapter-head h2 span'],label:['栏目小字','.chapter-label'],english:['英文小字','.colophon small']};
 const roleMap={
- hero:{eyebrow:['眉题','.above-title'],title:['主标题','h1'],subtitle:['副标题','.below-title'],inscription:['底部题记','.opening-foot p'],series:['系列入口','.hero-series'],enter:['观影入口','.enter']},
+ hero:{eyebrow:['眉题','.above-title'],title:['主标题','h1'],subtitle:['副标题','.below-title'],inscription:['底部题记','.opening-foot p'],series:['系列入口','.hero-series']},
  plates:{...panelFields,cardTitle:['卡片标题','.panel-writing h3'],caption:['卡片题注','.panel-writing p']},
  details:{...panelFields,symbol:['卡片题字','.study-mark'],translation:['卡片英文','.study-symbol small'],cardTitle:['卡片标题','.study-name'],caption:['卡片题注','.study p']},
  gallery:{title:['模块标题','.gallery-title'],intro:['模块说明','.gallery-intro'],photoTitle:['作品标题','.gallery-item h3'],notes:['作品图注','.gallery-item p']},

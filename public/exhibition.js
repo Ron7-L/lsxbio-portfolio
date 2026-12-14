@@ -64,7 +64,7 @@ export function mountExhibition(view,data,workUrl,onlyModule,previewSection) {
       <div class="opening-frames">${first?`<img class="opening-img hero-img" fetchpriority="high" alt="${e(first.alt)}" src="${media(first.id,'cover')}">`:''}</div>
       <div class="opening-copy"><div class="title-slip"><p class="above-title"></p><h1></h1><p class="below-title"></p>
         <a class="hero-series" hidden><span></span> ${icon('arrow',13)}</a></div></div>
-      <div class="opening-foot">${first?`<a class="enter">观影 ${icon('arrow',15)}</a>`:''}<p></p>
+      <div class="opening-foot"><p></p>
       ${slides.length>1?`<div class="folio-pager">
         <button data-slide="-1" aria-label="上一张精选作品">${icon('left',15)}</button>
         <button data-playback aria-label="暂停自动轮播" title="暂停自动轮播"><span></span></button>
@@ -90,7 +90,6 @@ export function mountExhibition(view,data,workUrl,onlyModule,previewSection) {
     opening.querySelector('.above-title').textContent=banner.eyebrow;
     opening.querySelector('.below-title').textContent=banner.subtitle;
     opening.querySelector('.opening-foot p').textContent=banner.inscription;
-    if(slide)opening.querySelector('.enter').href=workUrl(slide.photo.id,group?.id);
     if(slides.length>1)opening.querySelector('.folio-pager span').textContent=num(index+1)+' / '+num(slides.length);
     seriesEntry.hidden=!group;
     if(group){
