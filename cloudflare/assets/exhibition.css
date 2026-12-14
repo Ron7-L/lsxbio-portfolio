@@ -25,7 +25,8 @@ body{margin:0;padding:0 clamp(6px,2.4vw,40px) 12px;font-family:"Segoe UI","Micro
 .folio-pager{grid-column:3;justify-self:end;display:flex;align-items:center;gap:6px;font:11px Georgia,serif;white-space:nowrap}.folio-pager[hidden]{display:none}.folio-pager button{padding:8px 4px;color:inherit;background:none;border:0;display:grid;place-items:center}
 .chapter-head{background:#090a08;min-height:clamp(80px,7.6vw,128px);display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 4.4%}
 .chapter-head h2{display:flex;align-items:baseline;gap:clamp(9px,1.4vw,24px);margin:0;font:500 clamp(22px,2.25vw,38px)/1.2 var(--song);color:#efece4}
-.chapter-head h2 b{font:400 clamp(52px,5.7vw,92px)/1 var(--brush);color:var(--gold)}
+.chapter-head h2 span{overflow-wrap:anywhere}
+.chapter-head h2 b{flex-shrink:0;font:400 clamp(52px,5.7vw,92px)/1 var(--brush);color:var(--gold)}
 .colophon{display:block;text-align:right;align-self:flex-start;font:500 clamp(9px,.75vw,13px)/1.25 var(--song);padding-left:9px;border-left:1px solid #80735d;color:#dbd2bc}
 .colophon small{display:block;font:8px/1.45 Georgia,serif;letter-spacing:.06em}
 .ink-panels{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;background:#0a0a08}

@@ -139,6 +139,10 @@ button.delete-control:hover,button.delete-control:focus-visible{color:#ffe0db;bo
 .module-rows .module-row[data-drag=module] .module-select small{padding-right:0}
 .module-rows .module-sort{position:static;margin-top:auto;padding:3px;gap:3px;border-top:1px solid var(--stroke)}
 .module-rows .module-sort button{flex:1;min-height:26px}
+.module-rows .module-sort [data-op=rename]{display:inline-flex;align-items:center;justify-content:center;gap:3px;flex:1.25;min-width:46px;white-space:nowrap;color:var(--gold);background:var(--gold-soft)}
+.inspector-body .series-name{display:grid;gap:6px;margin:12px 0}
+.inspector-body .series-name input{margin:0}
+.series-name input:user-invalid{border-color:#e8a79a}
 .inspector-name{overflow-wrap:anywhere}
 .inspector-tabs button{white-space:nowrap}
 .inspector-body .hero-text-link{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:10px 12px;color:var(--gold);font-size:13px;background:var(--gold-soft);border-color:#d8b37547}

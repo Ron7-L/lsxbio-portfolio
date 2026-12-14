@@ -1,6 +1,6 @@
 import {heroSelection} from './carousel.js';
 export {roleMap,fonts,orderedModules,photoRefs,applyType};
-const panelFields={mark:['分节题字','.chapter-head h2 b'],title:['分节标题','.chapter-head h2 span'],label:['栏目小字','.chapter-label'],english:['英文小字','.colophon small']};
+const panelFields={mark:['分节题字','.chapter-head h2 b'],title:['系列名称','.chapter-head h2 span'],label:['栏目小字','.chapter-label'],english:['英文小字','.colophon small']};
 const verticalRoles={...panelFields,cardTitle:['卡片标题','.panel-writing h3'],caption:['卡片题注','.panel-writing p']};
 const roleMap={
  hero:{eyebrow:['眉题','.above-title'],title:['主标题','h1'],subtitle:['副标题','.below-title'],inscription:['底部题记','.opening-foot p'],series:['系列入口','.hero-series']},

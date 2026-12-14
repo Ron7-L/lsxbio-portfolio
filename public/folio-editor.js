@@ -8,6 +8,7 @@ export {mountFolioEditor};
 
 const house={lakeside:'湖畔暮色',garden:'园林',court:'庭院',water:'山湖',wood:'林间'};
 const coreNames={hero:'首页轮播',inner:'内页文字'};
+const seriesNames={plates:'plateTitle',details:'detailTitle'};
 let lastActive='hero';
 function mountFolioEditor(form,value,entries,openTheme){
  const f=structuredClone(value);
@@ -18,7 +19,7 @@ function mountFolioEditor(form,value,entries,openTheme){
  let active=lastActive==='inner'||availableModules().includes(lastActive)?lastActive:availableModules()[0]||'inner';
  let tab=active==='inner'?'type':'content',cardIndex=0,role='title',scope='module',dirty=false,drawTicket=0,armedAsset='';
  const row=id=>entries.find(p=>p.id===id), module=()=>f.modules.find(m=>m.id===active);
- const name=id=>id==='plates'?f.plateTitle||'竖排系列 1':id==='details'?f.detailTitle||'竖排系列 2':coreNames[id]||f.modules.find(m=>m.id===id)?.title||'新模块';
+ const name=id=>seriesNames[id]?f[seriesNames[id]].trim()||'未命名系列':coreNames[id]||f.modules.find(m=>m.id===id)?.title||'新模块';
  const liveFolio=row('folio')?.live;
  let heroPhoto='',textContext;
  const liveRefs=new Set(liveFolio?photoRefs(liveFolio):[]);
@@ -52,7 +53,7 @@ function mountFolioEditor(form,value,entries,openTheme){
  }
  tray.querySelector('input').oninput=drawAssets;
  function arm(id){armedAsset=id;el.classList.toggle('asset-armed',Boolean(id));drawAssets();tell(id?'已选择「'+row(id).draft.title+'」。点选目标位置放入，再点照片可取消。':'')}
- const isCards=()=>['plates','details'].includes(active);
+ const isCards=()=>Object.hasOwn(seriesNames,active);
  let previewVisible=true,previewDirty=false;
  function updatePreview(){
    previewDirty=true;
@@ -94,7 +95,8 @@ function mountFolioEditor(form,value,entries,openTheme){
      const m=f.modules.find(m=>m.id===id),i=f.moduleOrder.indexOf(id);
      const src=id==='hero'?studioCarousel(f,entries).rows.find(r=>r.photo)?.id:m?m.photos[0]:f[id].find(c=>c.visible)?.image;
      const meta=id==='hero'?'固定首屏':m?m.photos.length+' 张照片':'竖排系列 · '+f[id].filter(c=>c.visible).length+' 张';
-     return `<article class="module-row" data-row="${e(id)}" data-key="${e(id)}" data-drop="module" ${i>=0?'draggable="true" data-drag="module"':''}><button type="button" class="module-select" data-module-id="${e(id)}" aria-pressed="${active===id}"><span class="module-thumb">${thumbnail(src)}<i class="position">${String(pos+1).padStart(2,'0')}</i></span><strong>${e(name(id))}</strong><small>${f.hiddenModules.includes(id)?'已隐藏 · ':''}${meta}</small></button>${i>=0?'<div class="module-sort">'+button('up','←','aria-label="前移模块" '+(i===0?'disabled':''))+button('down','→','aria-label="后移模块" '+(i===f.moduleOrder.length-1?'disabled':''))+'</div>':''}</article>`;
+     const rename=seriesNames[id]?button('rename','<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m4 16 13-13 4 4-13 13-5 1zM14 6l4 4"/></svg>改名','aria-label="改名「'+e(name(id))+'」"'):'';
+     return `<article class="module-row" data-row="${e(id)}" data-key="${e(id)}" data-drop="module" ${i>=0?'draggable="true" data-drag="module"':''}><button type="button" class="module-select" data-module-id="${e(id)}" aria-pressed="${active===id}"><span class="module-thumb">${thumbnail(src)}<i class="position">${String(pos+1).padStart(2,'0')}</i></span><strong>${e(name(id))}</strong><small>${f.hiddenModules.includes(id)?'已隐藏 · ':''}${meta}</small></button>${i>=0?'<div class="module-sort">'+rename+button('up','←','aria-label="前移模块" '+(i===0?'disabled':''))+button('down','→','aria-label="后移模块" '+(i===f.moduleOrder.length-1?'disabled':''))+'</div>':''}</article>`;
    }).join('');
  }
  function select(id,pane){
@@ -138,18 +140,36 @@ function mountFolioEditor(form,value,entries,openTheme){
      <label>上下裁切中心 <output>${f.focus}%</output><input type="range" data-focus min="0" max="100" value="${f.focus}"></label>
      ${button('hero-text','编辑首屏文字与样式 <span aria-hidden="true">→</span>','class="hero-text-link"')}`;
  }
+ function seriesNameField(){
+   const key=seriesNames[active];
+   return `<label class="series-name">系列名称<input data-field="${key}" value="${e(f[key])}" maxlength="20" placeholder="请输入系列名称" required></label>`;
+ }
+ function focusSeriesName(id){
+   select(id);
+   const input=body.querySelector('.series-name input');
+   if(stacked.matches)el.querySelector('.inspector').scrollIntoView({block:'start'});
+   input.focus();input.select();
+   return input;
+ }
+ function validateSeriesNames(){
+   const invalid=Object.keys(seriesNames).find(id=>!f[seriesNames[id]].trim());
+   if(!invalid)return true;
+   const input=focusSeriesName(invalid);
+   input.setCustomValidity('请填写系列名称。');input.reportValidity();
+   return false;
+ }
  function cardFields(){
    const detail=active==='details',prefix=detail?'detail':'plate',cards=f[active],card=cards[cardIndex];
    const others=new Set([...f.plates,...f.details].filter(c=>c!==card).map(c=>c.target));
    const targets=entries.filter(p=>p.kind==='theme').map(p=>[p.id,p.live.title+(others.has(p.id)?' · 互换入口':'')]);
-   return `<details class="section-copy"><summary>分节标题与题字</summary>${field(prefix+'Title','分节标题',f[prefix+'Title'],20)}${field(prefix+'Mark','题字',f[prefix+'Mark'],2)}${field(prefix+'Label','栏目小字',f[prefix+'Label']??'摄影系列',32)}${field(prefix+'English','英文小字',f[prefix+'English']??'PHOTOGRAPHIC SERIES',60)}</details>
+   return `<details class="section-copy"><summary>题字与栏目小字</summary>${field(prefix+'Mark','题字',f[prefix+'Mark'],2)}${field(prefix+'Label','栏目小字',f[prefix+'Label']??'摄影系列',32)}${field(prefix+'English','英文小字',f[prefix+'English']??'PHOTOGRAPHIC SERIES',60)}</details>
    <div class="subhead"><h3>编辑卡片</h3><div>${button('card-up','←',`aria-label="卡片向前" ${cardIndex===0?'disabled':''}`)}${button('card-down','→',`aria-label="卡片向后" ${cardIndex===cards.length-1?'disabled':''}`)}</div></div><div class="card-strip">${cards.map((c,i)=>`<button type="button" draggable="true" data-drag="card" data-drop="card" data-key="${i}" data-card-select="${i}" aria-label="${e(row(c.target)?.live?.title||c.title)}" aria-pressed="${i===cardIndex}">${thumbnail(c.image)}</button>`).join('')}</div>
    ${toggle('card','显示这张卡片',card.visible)}${photoSlot('card',card.image,'卡片配图')}${field('card.caption','卡片题注',card.caption,52)}
    <label>首页入口对应主题<select data-field="card.target">${options(targets,card.target)}</select></label>${button('manage-theme','管理此主题的子版块')}`;
  }
  function content(){
    if(active==='hero')return heroFields();
-   return toggle('module','在首页显示',!f.hiddenModules.includes(active))+(isCards()?cardFields():galleryFields(module()));
+   return (isCards()?seriesNameField():'')+toggle('module','在首页显示',!f.hiddenModules.includes(active))+(isCards()?cardFields():galleryFields(module()));
  }
  function typeState(){
    const roles=roleMap[active]||roleMap.gallery;
@@ -186,7 +206,7 @@ function mountFolioEditor(form,value,entries,openTheme){
    const roles=options(choices.map(([k,[name]])=>[k,name]),role);
    const card=isCards()?f[active][cardIndex]:null;
    const top=active==='hero'?heroTextFields(roles):`${card?`<label>应用范围<select data-scope>${options([['module','整个模块'],['card','当前卡片 · '+(row(card.target)?.live?.title||card.title)]],scope)}</select></label>`:''}<label>要调整的文字<select data-role>${roles}</select></label>`;
-   return `${top}
+   return `${top}${card&&role==='title'?seriesNameField():''}
    ${toggle('text',active==='hero'?'显示'+roleMap.hero[role][0]:'显示这处文字',s.visible!==false)}<label>字体<select data-type="font">${options(Object.entries(fonts).map(([k,[n]])=>[k,n]),s.font||'default')}</select></label>
    <div class="type-sizes">${numeric('desktop','桌面字号')}${numeric('mobile','手机字号')}</div>
    <div class="color-line"><label>文字颜色<input type="color" data-type="color" value="${s.color||'#e4c794'}"></label>${button('auto-color',s.color?'恢复原色':'沿用原色')}</div>${button('reset-type','恢复这处文字的默认设置','class="quiet"')}`;
@@ -225,7 +245,17 @@ function mountFolioEditor(form,value,entries,openTheme){
  function refresh(){if(tab==='content'&&active==='hero')heroPhoto='';moduleList();inspector();change()}
  body.oninput=ev=>{
    const input=ev.target,k=input.dataset.field,t=input.dataset.type;
-   if(k){assignField(k,input.value);if((k==='title'&&module())||k==='plateTitle'||k==='detailTitle'){moduleList();el.querySelector('.inspector-name').textContent=name(active)}change()}
+   if(k){
+     assignField(k,input.value);
+     if(k===seriesNames[active]){
+       input.setCustomValidity(input.value.trim()?'':'请填写系列名称。');
+       const title=name(active),item=el.querySelector('[data-row="'+active+'"]');
+       item.querySelector('strong').textContent=title;
+       item.querySelector('[data-op=rename]').setAttribute('aria-label','改名「'+title+'」');
+       el.querySelector('.inspector-name').textContent=el.querySelector('.preview-caption').textContent=title;
+     }else if(k==='title'&&module()){moduleList();el.querySelector('.inspector-name').textContent=name(active)}
+     change();
+   }
    else if(input.matches('[data-focus]')){f.focus=Number(input.value);body.querySelector('output').textContent=f.focus+'%';change()}
    else if(t){
      if(!input.validity.valid)return;
@@ -250,6 +280,7 @@ function mountFolioEditor(form,value,entries,openTheme){
  const stacked=matchMedia('(max-width:680px), (pointer:coarse) and (orientation:landscape) and (max-height:500px)');
  el.onclick=async ev=>{
    const b=ev.target.closest('button');if(!b)return;
+   if(b.dataset.op==='rename'){focusSeriesName(b.closest('[data-row]').dataset.row);return}
    if(b.dataset.op==='tray'){
      tray.hidden=!tray.hidden;b.setAttribute('aria-expanded',String(!tray.hidden));b.textContent=tray.hidden?'展开作品库':'收起作品库';
      if(tray.hidden)arm('');else{drawAssets();tray.querySelector('input').focus()}return;
@@ -321,7 +352,10 @@ function mountFolioEditor(form,value,entries,openTheme){
      const title=name(active);
      if(!confirm('从首页草稿删除「'+title+'」？模块里的照片会保留在作品库。'))return;
      if(m){f.modules=f.modules.filter(item=>item.id!==active);delete f.textStyles[active]}
-     else f.removedModules.push(active);
+     else{
+       if(isCards()&&!f[seriesNames[active]].trim())f[seriesNames[active]]=value[seriesNames[active]];
+       f.removedModules.push(active);
+     }
      f.moduleOrder=f.moduleOrder.filter(id=>id!==active);f.hiddenModules=f.hiddenModules.filter(id=>id!==active);
      select(availableModules()[0]||'inner');change();tell('已从草稿移除「'+title+'」，请保存修改。');return;
    }
@@ -385,5 +419,5 @@ function mountFolioEditor(form,value,entries,openTheme){
    const target=f.modules.find(item=>item.id===moduleId);
    if(target){target.photos=mergeUploadOrder(target.photos,photos);moduleList();inspector();updatePreview()}
  }
- return {appendUploaded,refreshAssets:drawAssets,read:()=>structuredClone(f),dirty:()=>dirty,destroy:()=>{visibility.disconnect();cancelAnimationFrame(drawTicket);preview.destroy()}};
+ return {appendUploaded,refreshAssets:drawAssets,validateSeriesNames,read:()=>structuredClone(f),dirty:()=>dirty,destroy:()=>{visibility.disconnect();cancelAnimationFrame(drawTicket);preview.destroy()}};
 }

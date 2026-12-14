@@ -333,6 +333,7 @@ function editor(keepLibrary=false){
  }
  const save=async action=>{
   if(saving||form.hidden)return;
+  if(studio&&!studio.validateSeriesNames())return;
   const v=readValue();
   if(r.kind==='photo'&&action==='publish'&&matchesPhoto(r.live,v))return;
   let publishPhotos=[];

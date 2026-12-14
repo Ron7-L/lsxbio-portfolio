@@ -27,6 +27,15 @@ test('vertical groups share text controls while keeping their own titles, styles
  assert.deepEqual([saved.plateTitle,saved.detailTitle],[f.plateTitle,f.detailTitle]);
 });
 
+test('renaming either vertical series preserves the other group, card destinations and layout on save',()=>{
+ const f=clean({...initialFolio(),moduleOrder:['details','plates']});
+ for(const key of ['plateTitle','detailTitle']){
+   const renamed=clean({...f,[key]:'  山河四季  '});
+   assert.deepEqual(renamed,{...f,[key]:'山河四季'});
+   assert.throws(()=>clean({...f,[key]:'   '}));
+ }
+});
+
 test('the text inspector follows the displayed photo, distinguishes inherited text from empty and isolates sections',()=>{
  const f=initialFolio();
  setHeroSelection(f,['a','b','c','d']);
