@@ -2,7 +2,8 @@ import {esc, media} from './shared.js';
 import {heroSelection} from './carousel.js';
 
 const pageSize = 12;
-const filters = {query: '', state: '', collection: '', page: 0};
+const filters = {query: '', state: '', collection: '', page: 0, batch:false};
+let lastUpload=new Set();
 const stateLabels = {draft: '未公开', changed: '有未发布修改', published: '已发布'};
 
 function publicationState(entry) {
@@ -22,13 +23,22 @@ export function photoStateLabel(entry) {
   return stateLabels[publicationState(entry)];
 }
 
-export function revealPhoto(photos,id){
-  const index=photos.findIndex(photo=>photo.id===id);
-  Object.assign(filters,{query:'',state:'',collection:'',page:Math.max(0,Math.floor(index/pageSize))});
+// The uploader initially uses the filename for both the title and alt text.
+export function photoFieldsValue(fields,original){
+  const custom=fields.alt.trim();
+  const unchangedEmpty=!original.alt&&fields.title.trim()===original.title;
+  return {...fields,alt:custom||(unchangedEmpty?'':fields.title.trim().slice(0,120))};
+}
+
+export function rememberUpload(ids,view=false){
+  if(!ids.length)return;
+  lastUpload=new Set(ids);
+  if(view)Object.assign(filters,{query:'',state:'',collection:'',page:0,batch:true});
+  else filters.batch=false;
 }
 
 export function filterLibraryBySection(id){
-  Object.assign(filters,{query:'',state:'',collection:id,page:0});
+  Object.assign(filters,{query:'',state:'',collection:id,page:0,batch:false});
 }
 
 // Reserve photos in other drafts and in other submitted sections, just like the server.
@@ -98,19 +108,22 @@ export function photoLibraryMarkup() {
       <label>发布状态<select id="library-state"><option value="">全部状态</option>${Object.entries(stateLabels).map(([value, label]) => '<option value="'+value+'">'+label+'</option>').join('')}</select></label>
       <label>所属子版块<select id="library-series"></select></label>
     </div>
-    <div class="library-summary"><span id="library-count" role="status"></span><button type="button" id="edit-filtered-section" hidden></button><button type="button" id="clear-filters">清除筛选</button></div>
+    <div class="library-summary"><span id="library-count" role="status"></span><button type="button" id="last-upload" hidden>本次上传</button><button type="button" id="edit-filtered-section" hidden></button><button type="button" id="clear-filters">清除筛选</button></div>
     <div class="library-grid" id="library-grid"></div>
     <nav class="library-pages" aria-label="作品库分页" id="library-pages"></nav>
   </section>`;
 }
 
-export function mountPhotoLibrary(host, photos, collections, activeId, onSelect, sectionPath, onSection) {
+export function mountPhotoLibrary(host, photos, collections, activeId, onSelect, sectionPath, onSection, keepEditor=false) {
   const search = host.querySelector('#library-search');
   const state = host.querySelector('#library-state');
   const series = host.querySelector('#library-series');
   const editSection = host.querySelector('#edit-filtered-section');
   const grid = host.querySelector('#library-grid');
   const pager = host.querySelector('#library-pages');
+  const batch=host.querySelector('#last-upload');
+  batch.hidden=!photos.some(row=>lastUpload.has(row.id));
+  if(batch.hidden)filters.batch=false;
   const collectionPhotos = new Map(collections.map(c => [c.id, new Set(c.draft.photos)]));
   const assigned = new Set(collections.flatMap(c => c.draft.photos));
   const labels=collectionLabels(collections);
@@ -122,8 +135,10 @@ export function mountPhotoLibrary(host, photos, collections, activeId, onSelect,
 
   function draw() {
     const term = filters.query.trim().toLocaleLowerCase();
+    batch.setAttribute('aria-pressed',String(filters.batch));
     const matches = photos.filter(entry => {
       const p = entry.draft;
+      if(filters.batch&&!lastUpload.has(entry.id))return false;
       if (filters.state && publicationState(entry) !== filters.state) return false;
       if (filters.collection === 'none' && assigned.has(entry.id)) return false;
       if (collectionPhotos.has(filters.collection) && !collectionPhotos.get(filters.collection).has(entry.id)) return false;
@@ -133,7 +148,9 @@ export function mountPhotoLibrary(host, photos, collections, activeId, onSelect,
     filters.page = Math.max(0,Math.min(filters.page,pages-1));
     const slice = matches.slice(filters.page*pageSize,(filters.page+1)*pageSize);
     const editor=host.querySelector('#edit');
-    if(editor)editor.hidden=!matches.some(entry=>entry.id===activeId);
+    // Placing or saving can move the current photo outside the active filter.
+    if(editor&&(!keepEditor||editor.hidden))editor.hidden=!matches.some(entry=>entry.id===activeId);
+    keepEditor=false;
     host.querySelector('#library-count').textContent = matches.length+' 幅作品';
     const section=collections.find(c=>c.id===filters.collection);
     editSection.hidden=!section||!onSection;
@@ -157,7 +174,13 @@ export function mountPhotoLibrary(host, photos, collections, activeId, onSelect,
     draw();
   }
   search.oninput = state.onchange = series.onchange = filter;
-  host.querySelector('#clear-filters').onclick = () => {search.value=state.value=series.value='';state.dispatchEvent(new Event('change'));series.dispatchEvent(new Event('change'))};
+  function reset(batchOnly){
+    filters.batch=batchOnly;
+    search.value=state.value=series.value='';
+    state.dispatchEvent(new Event('change'));series.dispatchEvent(new Event('change'));
+  }
+  batch.onclick=()=>reset(!filters.batch);
+  host.querySelector('#clear-filters').onclick=()=>reset(false);
   grid.onclick = ev => {
     const button=ev.target.closest('[data-photo]');
     if(!button||onSelect(button.dataset.photo)===false)return;

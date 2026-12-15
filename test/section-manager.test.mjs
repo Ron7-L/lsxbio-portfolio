@@ -1,13 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {homeCard,linkedNames,sectionsFor,themeManager,sectionFields} from '../public/section-manager.js';
-import {sectionLibraryRows,deletionImpact} from '../public/library.js';
+import {sectionLibraryRows,deletionImpact,photoFieldsValue} from '../public/library.js';
+import {uploadRoute} from '../public/upload-dialog.js';
 import {studioCatalog} from '../public/studio-preview.js';
 import {initialFolio} from '../lib/folio.mjs';
 import {arrangeSections,includeSection,sectionPlan} from '../public/section-order.js';
 import {carouselRows} from '../public/carousel.js';
 
 const entry=(kind,id,draft,live=draft)=>({kind,id,draft,live});
+test('upload receipts distinguish library drafts, section visibility and home modules',()=>{
+  const library=uploadRoute();
+  assert.equal(library.path,'作品库 › 未公开');
+  assert.match(library.hint,/不会自动发布/);
+  const section={kind:'section',name:'山水风光 › 云南风光',pendingPreview:true};
+  assert.equal(uploadRoute(section).path,section.name);
+  assert.match(uploadRoute(section).hint,/核对新增作品/);
+  assert.match(uploadRoute({...section,submittedName:'山水风光 › 旧名称'}).hint,/山水风光 › 旧名称.*改名/);
+  assert.match(uploadRoute(section,false).hint,/主题与子版块.*提交到预览/);
+  assert.match(uploadRoute({...section,hidden:true},false).hint,/恢复展示/);
+  const home={kind:'module',name:'精选'};
+  assert.equal(uploadRoute(home).path,'首页编排 › 精选');
+  assert.match(uploadRoute(home).hint,/提交到预览/);
+  assert.match(uploadRoute({...home,hidden:true}).hint,/恢复展示/);
+});
+
+test('editing a photo keeps a custom description and follows a renamed title by default',()=>{
+  const original={title:'DSC_001',alt:'DSC_001',notes:'旧手记'};
+  const fields={title:'新标题',alt:'',notes:'手记'};
+  assert.deepEqual(photoFieldsValue(fields,original),{...fields,alt:fields.title});
+  const custom={...fields,alt:'山顶的一排松树'};
+  assert.deepEqual(photoFieldsValue(custom,{...original,alt:custom.alt}),custom);
+  assert.equal(photoFieldsValue(fields,custom).alt,fields.title);
+  assert.deepEqual(photoFieldsValue(fields,fields),fields);
+});
+
 test('photo deletion shows only matching locations across drafts, submitted versions and hidden modules',()=>{
   const draft=initialFolio(),live=initialFolio();
   draft.heroImage='target';

@@ -1,4 +1,5 @@
 import {esc as e,media} from './shared.js';
+import {rememberUpload} from './library.js';
 export {uploadPhoto,choosePhotos};
 
 async function uploadPhoto(file,key=crypto.randomUUID()){
@@ -20,6 +21,7 @@ async function choosePhotos({entries,selected=[],exclude=[],multiple=false,limit
  dlg.className='picker-dialog';dlg.setAttribute('aria-label',title);
  dlg.innerHTML=`<header><h2>${e(title)}</h2><button type="button" data-cancel aria-label="关闭选片">×</button></header>
  <div class="picker-tools"><input type="search" placeholder="搜索作品标题" aria-label="搜索作品标题"><label class="upload-trigger">上传照片<input type="file" ${multiple?'multiple':''} accept="image/jpeg,image/png,image/webp"></label></div>
+ ${libraryOnly?'':'<p class="picker-upload-note">上传后保存在「作品库 › 未公开」。点击「使用所选照片」后才会放到当前位置。</p>'}
  <div class="picker-scroll"><div class="picker-grid"></div></div><p role="status" class="picker-status"></p>
  <footer><span class="picked-count"></span><button type="button" data-cancel>取消</button><button type="button" class="solid" data-done>使用所选照片</button></footer>`;
  document.body.append(dlg);
@@ -41,16 +43,18 @@ async function choosePhotos({entries,selected=[],exclude=[],multiple=false,limit
    if(libraryOnly||busy||!files.length)return;
    if(!multiple&&files.length>1){status.textContent='此位置放一张照片，请选择一个文件。';return}
    if(files.length>limit-picked.size){status.textContent='此模块最多 500 张，本次还能添加 '+Math.max(0,limit-picked.size)+' 张。';return}
-   busyState(true);const errors=[];let count=0;
+   busyState(true);const errors=[],uploaded=[];
    for(const file of files){
-     status.textContent=`正在处理 ${count+errors.length+1} / ${files.length} · ${file.name}`;
+     status.textContent=`正在处理 ${uploaded.length+errors.length+1} / ${files.length} · ${file.name}`;
      try{
        const entry=await uploadPhoto(file);entries.push(entry);
-       if(!multiple)picked.clear();picked.add(entry.id);count++;
+       if(!multiple)picked.clear();picked.add(entry.id);uploaded.push(entry.id);
      }catch(error){errors.push(file.name+'：'+error.message)}
    }
+   rememberUpload(uploaded);
+   const count=uploaded.length;
    busyState(false);search.value='';draw();
-   status.textContent=`已上传 ${count} 张`+(errors.length?'。'+errors.join('；'):'，已加入当前选择。');
+   status.textContent=`${count} 张已存入作品库`+(count?'并选中。取消选片也会保留原片。':'。')+errors.join('；');
  }
  grid.onclick=ev=>{
    const button=ev.target.closest('[data-id]');if(!button||button.disabled||busy)return;
