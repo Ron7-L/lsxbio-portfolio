@@ -585,7 +585,7 @@ function discussion(){
      const data=await api('/api/admin/messages?status='+messageFilter+'&page='+messagePage);
      if(ticket!==request||!list.isConnected)return;
      messagePage=data.page;
-     list.innerHTML=data.messages.map(m=>'<div class="msg"><small>'+e(get(m.photo)?.draft.title)+' · '+states[m.status]+'</small><p>'+e(m.name)+'　'+e(m.body)+'</p><button data-msg="'+e(m.id)+'" data-state="approved">通过</button> <button data-msg="'+e(m.id)+'" data-state="rejected">撤下</button></div>').join('')||'<p class="note">暂无'+(messageFilter==='all'?'':states[messageFilter])+'留言。</p>';
+     list.innerHTML=data.messages.map(m=>'<div class="msg"><small>'+e(m.photo==='site'?'首页留言':get(m.photo)?.draft.title||'作品留言')+' · '+states[m.status]+'</small><p>'+e(m.name)+'　'+e(m.body)+'</p><button data-msg="'+e(m.id)+'" data-state="approved">通过</button> <button data-msg="'+e(m.id)+'" data-state="rejected">撤下</button></div>').join('')||'<p class="note">暂无'+(messageFilter==='all'?'':states[messageFilter])+'留言。</p>';
      if(data.pages>1)pager.innerHTML='<button type="button" data-page="'+(data.page-1)+'" '+(data.page===1?'disabled':'')+'>上一页</button><span>'+data.page+' / '+data.pages+' · '+data.total+' 条</span><button type="button" data-page="'+(data.page+1)+'" '+(data.page===data.pages?'disabled':'')+'>下一页</button>';
    }catch(err){
      if(ticket!==request||!list.isConnected)return;

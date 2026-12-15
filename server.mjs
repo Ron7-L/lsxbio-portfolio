@@ -132,6 +132,8 @@ async function storePhoto(id,name,bytes){
 }
 const publicFiles=new Map([['/','index.html'],['/admin','admin.html'],['/admin/','admin.html'],['/app.js','app.js'],['/admin.js','admin.js'],['/shared.js','shared.js'],['/styles.css','styles.css'],['/admin.css','admin.css'],['/favicon.svg','favicon.svg']]);
 publicFiles.set('/library.js','library.js');
+publicFiles.set('/guestbook.js','guestbook.js');
+publicFiles.set('/guestbook.css','guestbook.css');
 publicFiles.set('/section-manager.js','section-manager.js');
 publicFiles.set('/section-order.js','section-order.js');
 publicFiles.set('/section-controls.js','section-controls.js');
@@ -209,10 +211,28 @@ const route=async(req,res,remote=false)=>{
     return send(200,m==='HEAD'?undefined:await readFile(file),'image/jpeg',{...headers,'Content-Length':info.size});
   }
   const message=p.match(/^\/api\/photos\/([\w-]+)\/comments$/);
-  if(message){const photo=message[1];if(get(photo)?.kind!=='photo'||!get(photo).live)fail(404,'作品未公开。');
-    if(m==='GET')return send(200,db.prepare("SELECT id,name,body FROM messages WHERE photo=? AND status='approved' ORDER BY created DESC LIMIT 100").all(photo));
-    if(m==='POST'){if(!pref('discussion',true)||!pref('discussion:'+photo,true))fail(403,'该作品暂时关闭留言。');throttle('comment:'+req.socket.remoteAddress,5,60000);
-      const v=await json(req),name=str(v.name,24)||'访客',text=str(v.body,160,true);
+  if(message||p==='/api/comments'){
+    // messages.photo already references entries.id. The existing site record
+    // owns homepage notes, independent of the rotating cover and its photos.
+    const scope=message?.[1]??url.searchParams.get('photo');
+    const photo=scope??'site';
+    if(scope!==null){
+      const target=get(photo);
+      if(target?.kind!=='photo'||!target.live)fail(404,'作品未公开。');
+    }
+    const enabled=pref('discussion',true)&&(scope===null||pref('discussion:'+photo,true));
+    if(m==='GET'){
+      const messages=scope===null
+        ?db.prepare(`SELECT m.id,m.name,m.body,m.photo FROM messages m JOIN entries e ON e.id=m.photo
+           WHERE m.status='approved' AND (e.id='site' OR (e.kind='photo' AND e.live IS NOT NULL))
+           ORDER BY m.created DESC,m.id DESC LIMIT 100`).all()
+        :db.prepare("SELECT id,name,body FROM messages WHERE photo=? AND status='approved' ORDER BY created DESC,id DESC LIMIT 100").all(photo);
+      return send(200,message?messages:{enabled,messages});
+    }
+    if(m==='POST'){
+      if(!enabled)fail(403,'暂时不接受新留言。');
+      throttle('comment:'+req.socket.remoteAddress,5,60000);
+      const v=await json(req,4096),name=str(v?.name??'',24)||'访客',text=str(v?.body,160,true);
       if(db.prepare('SELECT 1 FROM messages WHERE photo=? AND body=? AND created>?').get(photo,text,Date.now()-300000))fail(409,'这条留言已提交。');
       db.prepare('INSERT INTO messages VALUES(?,?,?,?,?,?)').run(randomUUID(),photo,name,text,'pending',Date.now());return send(201,{ok:true});
     }}
