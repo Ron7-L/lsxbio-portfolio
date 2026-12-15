@@ -149,6 +149,11 @@ small,.note{color:var(--muted)}small{font-size:11px}.note{font-size:12px}.note:e
 .publication-host{display:inline-block;margin:8px 0;color:var(--gold)}
 .publication-dialog p,.publication-dialog small{font-size:13px;line-height:1.65;overflow-wrap:anywhere}
 .publication-dialog small{color:var(--quiet)}
+.release-summary{margin:7px 0 10px;padding:14px 16px;border:1px solid var(--stroke);border-radius:12px;background:var(--soft)}
+.release-summary strong{display:block;font-size:16px;font-weight:600;line-height:1.55;color:var(--gold)}
+.release-summary p{margin:5px 0 0;color:var(--muted)}
+.release-summary p:empty,.publication-dialog [data-selections]:empty{display:none}
+.publication-dialog [data-count]{margin:0;color:var(--muted)}
 .publication-state{border-top:1px solid var(--stroke);padding-top:16px;margin-top:18px}
 .publication-dialog .publication-note{color:#c5c8c8}
 .publication-dialog footer{justify-content:flex-end;margin-top:20px}

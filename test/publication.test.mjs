@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdtemp, mkdir, writeFile, readFile, readdir, rm} from 'node:fs/promises';
+import {mkdtemp, mkdir, writeFile, readFile, readdir, rm, stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {openStore} from '../lib/store.mjs';
-import {createPublisher, stagePublication, verifyRelease, wranglerEnvironment} from '../lib/publication.mjs';
+import {createPublisher, stagePublication, uploadedFiles, verifyRelease, wranglerEnvironment} from '../lib/publication.mjs';
+import {recordSelection} from '../lib/section-release.mjs';
+import {describeChanges} from '../public/publication-dialog.js';
 import worker from '../cloudflare/worker.mjs';
 
 async function setup(t) {
@@ -85,6 +87,14 @@ test('release contains only live data and renditions; oversize panorama is byte-
   assert.equal(await tail.text(),'');
   assert.equal((await request({headers:{Range:'bytes=999999999-'}})).status,416);
   assert.equal((await worker.fetch(new Request(url.replace('public-one','draft-one')),env)).status,404);
+
+  const cached=path.join(store.media,'public-one/.release-full/0.bin');
+  const stamp=(await stat(cached)).mtimeMs;
+  await stagePublication(path.join(base,'again'),store.media,store.catalog(),'next');
+  assert.equal((await stat(cached)).mtimeMs,stamp);
+  await writeFile(cached,'incomplete');
+  await stagePublication(path.join(base,'repaired'),store.media,store.catalog(),'repaired');
+  assert.deepEqual(await readFile(path.join(base,'repaired/assets/media/public-one/full-parts/0.bin')),input.subarray(0,16*1024*1024));
 });
 
 async function finished(publisher) {
@@ -93,6 +103,103 @@ async function finished(publisher) {
   assert.equal(state.busy,false);
   return state;
 }
+
+test('incremental release distinguishes photos, metadata, placement, website code and removed media',async t=>{
+  const {store}=await setup(t);
+  const versions=[];
+  let visible,checks=0;
+  const provider={configured:()=>true,async upload(dir,release){
+    const ids=await readdir(path.join(dir,'assets/media'));
+    const catalog=JSON.parse(await readFile(path.join(dir,'assets/data/catalog.json')));
+    assert.deepEqual(ids.sort(),catalog.photos.map(p=>p.id).sort());
+    assert.ok(!ids.includes('draft-one'));
+    versions.push({release,catalog});
+    return {version:release,files:2};
+  },async promote(dir,version){visible=version},async verify({release}){checks++;return visible===release}};
+  let publisher=createPublisher(store,provider,{checks:1});
+  const publish=async()=>{
+    const {selection}=await publisher.inspect();
+    publisher.start('publish',selection.version,selection.catalogVersion);
+    const result=await finished(publisher);
+    assert.equal(result.phase,'confirmed',result.error);
+    assert.deepEqual(result.changes,selection.changes);
+    return result;
+  };
+  const first=await publish();
+  assert.equal(first.changes.initial,true);
+  publisher=createPublisher(store,provider,{checks:1});
+  const noop=await publish();
+  assert.equal(noop.skipped,true);
+  assert.equal(noop.release,first.release);
+  assert.equal(noop.files,0);
+  assert.equal(versions.length,1);
+  assert.equal(checks,2);
+  const set=store.db.prepare('UPDATE entries SET live=? WHERE id=?');
+  const stale=(await publisher.inspect()).selection;
+  set.run(JSON.stringify({title:'改过的标题'}),'public-one');
+  assert.throws(()=>publisher.start('publish',stale.version,stale.catalogVersion),{status:409});
+  const renamed=await publish();
+  assert.equal(renamed.changes.metadata,1);
+  assert.equal(renamed.changes.replaced,0);
+  assert.equal(renamed.files,2);
+  assert.match(describeChanges(renamed.changes).join(''),/修改作品资料 1 张/);
+  const replacement=path.join(store.media,'public-one/cover.jpg');
+  await writeFile(replacement,'changed-cover');
+  assert.equal((await publish()).changes.replaced,1);
+  await writeFile(replacement,'changed-cover');
+  assert.equal((await publish()).skipped,true);
+  set.run(JSON.stringify({...store.get('site').live,name:'站名'}),'site');
+  assert.equal((await publish()).changes.layout,true);
+  const baseline=store.pref('cloudflare-publication-confirmed');
+  store.setPref('cloudflare-publication-confirmed',{...baseline,site:'previous-assets'});
+  assert.equal((await publish()).changes.site,true);
+  set.run(null,'public-one');
+  assert.equal((await publish()).changes.removed,1);
+  assert.deepEqual(versions.at(-1).catalog.photos,[]);
+  visible='another-version';
+  const repaired=await publish();
+  assert.equal(repaired.skipped,false);
+  assert.equal(visible,repaired.release);
+});
+
+test('pending selections are previewed without writes and compared only against verified releases',async t=>{
+  const {store}=await setup(t);
+  let visible=true;
+  const provider={configured:()=>true,async upload(){return 'v1'},async promote(){},async verify(){return visible}};
+  const publisher=createPublisher(store,provider,{checks:1});
+  publisher.start();await finished(publisher);
+  const section={title:'入选',photos:[],cover:'',themeId:store.get('folio').live.plates[0].target};
+  store.add('album','collection',section,true);
+  store.db.prepare('UPDATE entries SET live=? WHERE id=?').run(JSON.stringify({collections:['album']}),'layout');
+  store.db.prepare('UPDATE entries SET draft=? WHERE id=?').run(JSON.stringify({...section,photos:['draft-one']}),'album');
+  store.db.prepare('UPDATE entries SET draft=? WHERE id=?').run(JSON.stringify({title:'新作品',demo:false}),'draft-one');
+  recordSelection(store,store.get('album'),['draft-one']);
+  const {selection}=await publisher.inspect();
+  assert.equal(selection.changes.added,1);
+  assert.equal(selection.photos,2);
+  assert.equal(store.get('draft-one').live,null);
+  assert.deepEqual(store.get('album').live.photos,[]);
+  assert.throws(()=>publisher.start('publish',selection.version,'stale'),{status:409});
+  assert.equal(store.get('draft-one').live,null);
+  visible=false;
+  publisher.start('publish',selection.version,selection.catalogVersion);
+  const result=await finished(publisher);
+  assert.equal(result.phase,'unconfirmed');
+  assert.equal(result.digest,selection.catalogVersion);
+  const peer=createPublisher(store,provider,{checks:1});
+  assert.equal((await peer.inspect()).selection.changes.added,1);
+  visible=true;
+  peer.start('verify');
+  assert.equal((await finished(peer)).phase,'confirmed');
+  assert.equal((await peer.inspect()).selection.changes.unchanged,true);
+});
+
+test('transfer totals are static files from Wrangler, never the catalog count',()=>{
+  assert.equal(uploadedFiles('✨ Success! Uploaded 2 files (167 already uploaded) (0.2 sec)'),2);
+  assert.equal(uploadedFiles('Success! Uploaded 1 file'),1);
+  assert.equal(uploadedFiles('No updated asset files to upload. Proceeding with deployment...'),0);
+  assert.equal(uploadedFiles('Found 29 new or modified static assets to upload'),null);
+});
 test('duplicate clicks, upload failure, lost deployment reply and domain reconciliation',async t=>{
   const {store} = await setup(t);
   let uploads=0, promotions=0, failUpload=true, lostReply=true, visible=false;

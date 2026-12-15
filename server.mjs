@@ -8,7 +8,7 @@ import {createPublisher} from './lib/publication.mjs';
 import {createFiles,MAX_BYTES,MAX_PIXELS} from './lib/media.mjs';
 import {houseImages,cleanFolio} from './lib/folio.mjs';
 import {validateSectionAdditions} from './lib/themes.mjs';
-import {recordSelection,releaseSelection} from './lib/section-release.mjs';
+import {recordSelection} from './lib/section-release.mjs';
 import {arrangeSections,includeSection} from './public/section-order.js';
 import {newPhotoRefs,mergeUploadOrder} from './public/composition.js';
 import {createEmailChallenges,remoteHost} from './lib/remote-login.mjs';
@@ -219,13 +219,12 @@ const route=async(req,res,remote=false)=>{
   if(!p.startsWith('/api/admin'))fail(404,'页面不存在。');
   if(!auth)fail(401,'请使用本机管理口令登录。');
   if(p==='/api/admin/publication'&&m==='GET'){
-    const {photos,collections}=store.catalog();
-    return send(200,{...publisher.status(),selection:{photos:photos.length,collections:collections.length,...releaseSelection(store)}});
+    return send(200,await publisher.inspect());
   }
   if(p==='/api/admin/publication'&&m==='POST'){
-    const {mode,selectionVersion}=await json(req);
+    const {mode,selectionVersion,catalogVersion}=await json(req);
     if(!['publish','verify'].includes(mode))fail(400,'发布操作无效。');
-    return send(202,publisher.start(mode,selectionVersion));
+    return send(202,publisher.start(mode,selectionVersion,catalogVersion));
   }
   if(m==='GET'&&p==='/api/admin/preview'){
     const entry=get(url.searchParams.get('id')||'');
