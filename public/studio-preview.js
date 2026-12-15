@@ -1,18 +1,27 @@
 import {mountExhibition} from './exhibition.js';
 import {esc as e,media} from './shared.js';
-import {applyType,roleMap,newPhotoRefs} from './composition.js';
+import {applyType,roleMap,newPhotoRefs,projectEntries,queuedAdditions} from './composition.js';
 import {carouselRows,setCarouselOrder,bannerFor,sectionCaptions} from './carousel.js';
 export {studioPreview};
 
-export function studioCatalog(folio,entries,active='hero'){
+export function studioCatalog(folio,entries,active='hero',{includeQueued=true}={}){
+  const rows=new Map(entries.map(row=>[row.id,row]));
+  const layout=entries.find(r=>r.kind==='layout')?.live,order=layout?.collections||[];
+  const groups=[];
+  if(includeQueued)for(const id of order){
+    const section=rows.get(id);
+    if(!section?.live||!section.draft?.photos)continue;
+    const photos=queuedAdditions(section,key=>rows.get(key)?.inRelease).map(id=>({id}));
+    if(photos.length)groups.push({id,photos});
+  }
+  const pending=projectEntries(id=>rows.get(id),groups);
+  if(pending.size)entries=entries.map(r=>pending.has(r.id)?{...r,live:pending.get(r.id)}:r);
   const photoRows=entries.filter(r=>r.kind==='photo');
   const publishedFolio=entries.find(r=>r.id==='folio')?.live;
   // A hidden module remains editable in the inspector.
   const inspectedFolio={...folio,hiddenModules:(folio.hiddenModules||[]).filter(id=>id!==active)};
   const adding=new Set(newPhotoRefs(inspectedFolio,publishedFolio));
   const photos=photoRows.filter(r=>r.live||adding.has(r.id)).map(r=>({id:r.id,...(r.live||r.draft)}));
-  const layout=entries.find(r=>r.kind==='layout')?.live;
-  const order=layout?.collections||[];
   const ranks=new Map(layout?.coverOrder?.map((id,i)=>[id,i]));
   const visible=new Set(photos.map(p=>p.id));
   // Show the linked names in the editor while keeping the actual preview's photo membership.
@@ -23,8 +32,8 @@ export function studioCatalog(folio,entries,active='hero'){
   return {folio:inspectedFolio,photos,collections,themes:entries.filter(r=>r.kind==='theme').map(r=>({id:r.id,...r.live,title:r.draft?.title||r.live?.title}))};
 }
 
-export function studioCarousel(folio,entries){
-  const {photos,collections}=studioCatalog(folio,entries);
+export function studioCarousel(folio,entries,options){
+  const {photos,collections}=studioCatalog(folio,entries,'hero',options);
   return {rows:carouselRows(folio,photos,collections),collections};
 }
 
@@ -42,7 +51,7 @@ export function heroTextContext(folio,entries,photoId){
   const captions=sectionCaptions(folio,collections);
   const section=slide?.series?.id;
   const copy=section?captions[section]||{}:slide?null:folio;
-  return {groups,slide,section,captions,copy,banner:bannerFor(slide,folio,captions)};
+  return {groups,slide,section,captions,copy,collections,banner:bannerFor(slide,folio,captions)};
 }
 
 export function appendToCarousel(folio,entries,ids){

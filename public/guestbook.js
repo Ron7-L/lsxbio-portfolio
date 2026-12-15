@@ -122,6 +122,16 @@ export function mountGuestbook({photo,photos,workUrl}){
     try{
       const result=await api(url);
       if(disposed||request!==ticket)return;
+      if(result.available===false){
+        form.hidden=true;
+        $('.gb-closed').hidden=true;
+        badge.hidden=true;
+        signature='';
+        rows=[];
+        renderMotion();
+        list.innerHTML='<p>留言区暂未开放。<button data-retry>重新连接</button></p>';
+        return;
+      }
       form.hidden=!result.enabled;
       $('.gb-closed').hidden=result.enabled;
       const key=JSON.stringify(result.messages);

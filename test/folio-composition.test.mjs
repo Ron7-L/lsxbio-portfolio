@@ -138,6 +138,28 @@ test('linked covers move in both directions, survive saving and follow their sec
  assert.throws(()=>save({...saved,heroOrder:['unknown']}));
 });
 
+test('studio projects queued additions for manual and automatic slides without submitting other drafts',()=>{
+ const folio=initialFolio();
+ setHeroSelection(folio,['first']);
+ const entries=[
+   {id:'layout',kind:'layout',live:{collections:['a','b']}},
+   {id:'a',kind:'collection',draft:{photos:['first','draft','old']},live:{title:'青山湖',photos:['old'],cover:'old'}},
+   {id:'b',kind:'collection',draft:{photos:['bird']},live:{title:'枝头有鸟',photos:[],cover:''}},
+   ...['first','bird','draft','old'].map(id=>({id,kind:'photo',inRelease:['first','bird'].includes(id),
+     draft:{title:id,demo:false},live:id==='old'?{title:'已提交',demo:false}:null}))
+ ];
+ const original=structuredClone(entries);
+ const {collections,photos}=studioCatalog(folio,entries);
+ assert.deepEqual(collections.map(c=>c.photos),[['first','old'],['bird']]);
+ assert.deepEqual(photos.map(p=>p.title),['first','bird','已提交']);
+ assert.deepEqual(studioCarousel(folio,entries).rows.map(row=>row.id),['first','old','bird']);
+ assert.equal(heroTextContext(folio,entries,'first').banner.title,'青山湖');
+ assert.equal(heroTextContext(folio,entries,'first').banner.count,2);
+ assert.equal(heroTextContext(folio,entries,'bird').banner.title,'枝头有鸟');
+ assert.deepEqual(studioCarousel(folio,entries,{includeQueued:false}).collections.map(c=>c.photos),[['old']]);
+ assert.deepEqual(entries,original);
+});
+
 test('banner uses the current child section for manual photos and automatic covers, including the studio preview',()=>{
  const folio={...initialFolio(),title:'云南风光',subtitle:'雪山与湖岸',inscription:'云横雪峰'};
  setHeroSelection(folio,['snow','lake','street','ridge','single']);

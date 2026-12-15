@@ -6,6 +6,11 @@ import {mountGuestbook} from './guestbook.js';
 import {api,esc as e,media,num,icon} from './shared.js';
 const $=s=>document.querySelector(s),view=$('#view'),light=$('#light');
 let previewId='',data,filter='all',generation=0;
+const queryVersion=new URLSearchParams(location.search);
+const releasePreview=queryVersion.get('release-preview')==='1';
+const releaseUrl='/api/admin/publication/preview?'+new URLSearchParams({
+ selectionVersion:queryVersion.get('selectionVersion')||'',catalogVersion:queryVersion.get('catalogVersion')||''
+});
 const photo=id=>data.photos.find(p=>p.id===id);
 const pathTo=(type,id)=>'#/'+type+'/'+encodeURIComponent(id);
 const loc=p=>p.location?'<span class="place">'+icon('pin',14)+e(p.location)+'</span>':'';
@@ -62,23 +67,23 @@ async function route(){
  const [path,query='']=location.hash.slice(1).split('?');
  const [name,id]=path.replace(/^\//,'').split('/');
  const params=new URLSearchParams(query);
- previewId=['photo','series','theme'].includes(name)?params.get('preview')||'':!name&&params.get('preview')==='folio'?'folio':'';
+ previewId=releasePreview?'':['photo','series','theme'].includes(name)?params.get('preview')||'':!name&&params.get('preview')==='folio'?'folio':'';
  document.body.classList.toggle('is-home',!name);
  if(light.open)light.close();
- try{const fresh=await api(previewId?'/api/admin/preview?id='+encodeURIComponent(previewId):'/api/catalog');if(g!==generation)return;data=fresh;
+ try{const fresh=await api(releasePreview?releaseUrl:previewId?'/api/admin/preview?id='+encodeURIComponent(previewId):'/api/catalog');if(g!==generation)return;data=fresh;
  $('#brand').textContent=data.site.name;$('.footer-brand').textContent=data.site.name;$('#copyright').textContent='© '+new Date().getFullYear()+' '+data.site.copyright;
  document.querySelectorAll('[data-nav]').forEach(n=>n.classList.toggle('active',n.dataset.nav===(name==='about'?'about':name?'works':'home')));
  document.title=(name==='photo'?photo(id)?.title:name==='theme'?data.themes.find(t=>t.id===id)?.title:name==='series'?data.collections.find(c=>c.id===id)?.title:name==='about'?'关于':'自然风光摄影')+' · '+data.site.name;
  if(name==='photo')detail(id,params.get('series'));else if(name==='works')works();else if(name==='series')series(id,params.get('page'));else if(name==='theme'){const theme=data.themes.find(t=>t.id===id);if(theme)view.innerHTML=themePage(theme,data,pageHead,previewId);else missing()}else if(name==='about')about();else if(!name)unmountExhibition=mountExhibition(view,data,workUrl);else missing();
  if(g===generation){
    if(name&&name!=='works')applyType(view,'inner',data.folio?.textStyles?.inner);
-   if(previewId){const banner=document.createElement('aside');banner.className='preview-label';banner.textContent='站主预览 · 已保存的草稿';view.prepend(banner)}
+   if(previewId||releasePreview){const banner=document.createElement('aside');banner.className='preview-label';banner.textContent=releasePreview?'发布效果预览 · 含待发布选片':'站主预览 · 已保存的草稿';view.prepend(banner)}
    window.scrollTo(0,0);
-   if(!previewId&&(!name||(name==='photo'&&photo(id)))){
+   if(!previewId&&!releasePreview&&(!name||(name==='photo'&&photo(id)))){
      unmountGuestbook=mountGuestbook({photo:name?photo(id):null,photos:data.photos,workUrl});
    }
  }
- }catch(err){if(g===generation)view.innerHTML='<section class="inner"><p>'+e(err.message)+'</p><a href="/">重新加载</a></section>'}
+ }catch(err){if(g===generation)view.innerHTML='<section class="inner"><p>'+e(err.message)+'</p>'+(releasePreview?'<a href="/admin">返回后台，重新打开发布清单</a>':'<a href="/">重新加载</a>')+'</section>'}
 }
 function toggleZoom(){
  const fit=light.querySelector('.lightimage').classList.toggle('fit');

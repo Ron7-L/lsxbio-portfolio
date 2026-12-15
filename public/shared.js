@@ -1,6 +1,6 @@
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export async function api(url,method='GET',data){
- const r=await fetch(url,{method,headers:data===undefined?{}:{'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});
+export async function api(url,method='GET',data,signal){
+ const r=await fetch(url,{method,signal,headers:data===undefined?{}:{'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});
  const v=await r.json();if(!r.ok)throw Object.assign(new Error(v.error||'请求失败'),{status:r.status});return v;
 }
 export const media=(id,kind='thumb')=>'/media/'+encodeURIComponent(id)+'/'+kind;

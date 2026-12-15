@@ -1,3 +1,37 @@
+import {num} from './shared.js';
+
+// Assign display numbers in original entry order, before layout sorting, search
+// or filtering. A draft rename can leave two submitted paths identical.
+export function sectionChoices(entries,path=c=>c.draft.title,submitted=()=>undefined,projected){
+  const choices=entries.map(c=>({id:c.id,name:path(c),submittedName:submitted(c)}));
+  const totals=new Map(),last=new Map();
+  const names=choice=>new Set([choice.name,choice.submittedName].filter(Boolean));
+  for(const choice of choices)for(const key of names(choice)){
+    totals.set(key,(totals.get(key)||0)+1);
+  }
+  choices.forEach((choice,i)=>{
+    const keys=[...names(choice)];
+    if(!keys.some(key=>totals.get(key)>1))return;
+    const n=1+Math.max(...keys.map(key=>last.get(key)||0));
+    for(const key of keys)last.set(key,n);
+    const {photos=[],cover}=projected?.get(choice.id)||entries[i].draft;
+    choice.number=num(n);
+    choice.count=photos.length;
+    choice.detail=choice.number+' · '+photos.length+' 幅';
+    choice.thumb=cover&&photos.includes(cover)?cover:photos[0]||'';
+  });
+  return choices;
+}
+
+export function sectionDirectory(entries,collections){
+  const projected=collections&&new Map(collections.map(c=>[c.id,c]));
+  const themes=new Map(entries.filter(r=>r.kind==='theme').map(r=>[r.id,r]));
+  const choices=sectionChoices(entries.filter(r=>r.kind==='collection'),
+    c=>(themes.get(c.draft.themeId)?.draft?.title||'待归类')+' › '+c.draft.title,
+    c=>c.live&&[themes.get(c.live.themeId)?.live?.title,c.live.title].filter(Boolean).join(' › '),projected);
+  return new Map(choices.map(choice=>[choice.id,choice]));
+}
+
 // Older layouts contain only visible IDs. Keep the full sequence when a
 // section is hidden so restoring it doesn't move it to the end of the theme.
 export function sectionSequence(layout){

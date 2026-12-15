@@ -7,7 +7,7 @@ import {openStudio,studioStorage} from './lib/studio-upgrade.mjs';
 import {createPublisher} from './lib/publication.mjs';
 import {createFiles,MAX_BYTES,MAX_PIXELS} from './lib/media.mjs';
 import {houseImages,cleanFolio} from './lib/folio.mjs';
-import {validateSectionAdditions} from './lib/themes.mjs';
+import {sectionConflicts,validateSectionAdditions} from './lib/themes.mjs';
 import {recordSelection} from './lib/section-release.mjs';
 import {arrangeSections,includeSection} from './public/section-order.js';
 import {newPhotoRefs,mergeUploadOrder} from './public/composition.js';
@@ -109,7 +109,31 @@ function clean(kind,v,old={}){
 }
 const receiptPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const writingPhotos=new Map();
-async function storePhoto(id,name,bytes){
+const originalSizes=new Map(),checkingContent=new Map();
+// Originals are immutable. Stat old files lazily, compare only equal-size
+// candidates and never read the full library into memory.
+async function matchingOriginal(bytes){
+  for(const {id} of db.prepare("SELECT id FROM entries WHERE kind='photo' AND json_extract(draft,'$.demo')=0").all()){
+    const original=path.join(store.media,id,'original');
+    try{
+      if(!originalSizes.has(id))originalSizes.set(id,(await stat(original)).size);
+      if(originalSizes.get(id)===bytes.length&&(await readFile(original)).equals(bytes)){
+        const entry=get(id);
+        if(entry)return entry.draft.title;
+      }
+    }catch(error){if(error.code!=='ENOENT')throw error}
+  }
+}
+async function storePhoto(id,name,bytes,checkDuplicate){
+  if(!checkDuplicate)return savePhoto(id,name,bytes);
+  // A simultaneous request for the same image may still be rendering.
+  const digest=createHash('sha256').update(bytes).digest('hex');
+  while(checkingContent.has(digest))await checkingContent.get(digest).catch(()=>{});
+  const pending=savePhoto(id,name,bytes,true);
+  checkingContent.set(digest,pending);
+  try{return await pending}finally{checkingContent.delete(digest)}
+}
+async function savePhoto(id,name,bytes,checkDuplicate=false){
   const pending=writingPhotos.get(id);
   if(pending)await pending;
   if(store.deletedPhoto(id))fail(409,'这次上传的作品已删除，请重新选片。');
@@ -120,11 +144,16 @@ async function storePhoto(id,name,bytes){
     return {status:200,entry:previous};
   }
   const write=(async()=>{
+    if(checkDuplicate){
+      const title=await matchingOriginal(bytes);
+      if(title!==undefined)return {status:409,duplicate:title};
+    }
     let dimensions;
     try{dimensions=await createFiles(store.media,id,bytes,get('site').live.signature)}
     catch(error){if(error.code)throw error;fail(422,'无法读取图片。请选择完整的单帧 JPG、PNG 或 WebP，最多 1.28 亿像素，短边至少 64 像素。')}
     try{add(id,'photo',{...dimensions,title:name,location:'',alt:name,notes:'',credit:'',source:'',license:'',demo:false})}
     catch(error){await rm(path.join(store.media,id),{recursive:true,force:true});throw error}
+    originalSizes.set(id,bytes.length);
     return {status:201,entry:get(id)};
   })();
   writingPhotos.set(id,write);
@@ -132,6 +161,7 @@ async function storePhoto(id,name,bytes){
 }
 const publicFiles=new Map([['/','index.html'],['/admin','admin.html'],['/admin/','admin.html'],['/app.js','app.js'],['/admin.js','admin.js'],['/shared.js','shared.js'],['/styles.css','styles.css'],['/admin.css','admin.css'],['/favicon.svg','favicon.svg']]);
 publicFiles.set('/library.js','library.js');
+publicFiles.set('/upload-queue.js','upload-queue.js');
 publicFiles.set('/guestbook.js','guestbook.js');
 publicFiles.set('/guestbook.css','guestbook.css');
 publicFiles.set('/section-manager.js','section-manager.js');
@@ -144,6 +174,22 @@ publicFiles.set('/folio/credits.json','folio/credits.json');
 for(const name of houseImages)publicFiles.set('/folio/'+name+'.jpg','folio/'+name+'.jpg');
 const types={html:'text/html; charset=utf-8',js:'application/javascript; charset=utf-8',css:'text/css; charset=utf-8',svg:'image/svg+xml'};
 Object.assign(types,{jpg:'image/jpeg',woff2:'font/woff2',ttf:'font/ttf',txt:'text/plain; charset=utf-8',json:'text/plain; charset=utf-8'});
+// A studio preview may contain photos the public site has never shown.
+// Check the actual site, including when the first deployment used a v1 catalog.
+const publicSite='https://lsxbio.com';
+let publicIds,publicIdsUntil=0;
+function publishedIds(){
+  if(Date.now()>=publicIdsUntil){
+    publicIdsUntil=Date.now()+30000;
+    publicIds=fetch(publicSite+'/data/catalog.json',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4500)})
+      .then(async response=>{
+        if(!response.ok)throw Error();
+        const catalog=await response.json();
+        return new Set(catalog.photos.map(p=>p.id));
+      }).catch(()=>{publicIdsUntil=Date.now()+5000;return null});
+  }
+  return publicIds;
+}
 const route=async(req,res,remote=false)=>{
  const url=new URL(req.url,origin),p=url.pathname,m=req.method;
  const send=(code,data,ctype='application/json; charset=utf-8',extra={})=>{res.writeHead(code,{'Content-Type':ctype,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",...extra});res.end(m==='HEAD'?undefined:ctype.startsWith('application/json')?JSON.stringify(data):data)};
@@ -156,7 +202,13 @@ const route=async(req,res,remote=false)=>{
       fail(403,'请通过 HTTPS 访问后台。');
     }
   }else if(!['localhost:'+port,'127.0.0.1:'+port].includes(req.headers.host))fail(403,'此服务仅支持本机地址。');
-  if(!read&&req.headers.origin!==(remote?'https://'+remoteHost:'http://'+req.headers.host))fail(403,'请求来源无效。');
+  const guest=remote&&(p==='/api/public/comments'||p==='/api/public/report');
+  if(guest){
+    if(req.headers.origin!==publicSite)fail(403,'请求来源无效。');
+    res.setHeader('X-LSX-Guestbook','1');
+    if(m!=='POST'&&(m!=='GET'||p!=='/api/public/comments'))fail(405,'请求方式不支持。');
+    if(m==='POST'&&!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))fail(415,'请提交留言内容。');
+  }else if(!read&&req.headers.origin!==(remote?'https://'+remoteHost:'http://'+req.headers.host))fail(403,'请求来源无效。');
   const cookieName=remote?'__Host-lsx_remote':'lsx_session';
   const cookie=(value,seconds)=>cookieName+'='+value+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+seconds+(remote?'; Secure':'');
   const token=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookieName+'='))?.slice(cookieName.length+1);
@@ -199,7 +251,7 @@ const route=async(req,res,remote=false)=>{
   if(read&&file&&(!remote||auth||file==='admin.html'||file==='favicon.svg'||/\.(?:js|css)$/.test(file))){
     return send(200,await readFile(path.join(root,'public',file)),types[file.split('.').pop()]);
   }
-  if(remote&&!auth)fail(401,'请使用邮箱验证码登录。');
+  if(remote&&!auth&&!guest)fail(401,'请使用邮箱验证码登录。');
   if(m==='GET'&&p==='/api/catalog')return send(200,store.catalog());
   const media=p.match(/^\/media\/([\w-]+)\/(thumb|cover|full)$/);
   if(media&&(m==='GET'||m==='HEAD')){
@@ -211,11 +263,15 @@ const route=async(req,res,remote=false)=>{
     return send(200,m==='HEAD'?undefined:await readFile(file),'image/jpeg',{...headers,'Content-Length':info.size});
   }
   const message=p.match(/^\/api\/photos\/([\w-]+)\/comments$/);
-  if(message||p==='/api/comments'){
+  const visitor=remote&&typeof clientIp==='string'&&isIP(clientIp)?clientIp:req.socket.remoteAddress;
+  if(message||p==='/api/comments'||(guest&&p==='/api/public/comments')){
     // messages.photo already references entries.id. The existing site record
     // owns homepage notes, independent of the rotating cover and its photos.
     const scope=message?.[1]??url.searchParams.get('photo');
     const photo=scope??'site';
+    const visible=guest?await publishedIds():null;
+    if(guest&&!visible)fail(503,'暂时无法核对公开作品。');
+    if(visible&&scope!==null&&!visible.has(photo))fail(404,'作品未公开。');
     if(scope!==null){
       const target=get(photo);
       if(target?.kind!=='photo'||!target.live)fail(404,'作品未公开。');
@@ -227,25 +283,41 @@ const route=async(req,res,remote=false)=>{
            WHERE m.status='approved' AND (e.id='site' OR (e.kind='photo' AND e.live IS NOT NULL))
            ORDER BY m.created DESC,m.id DESC LIMIT 100`).all()
         :db.prepare("SELECT id,name,body FROM messages WHERE photo=? AND status='approved' ORDER BY created DESC,id DESC LIMIT 100").all(photo);
-      return send(200,message?messages:{enabled,messages});
+      const feed=visible&&scope===null?messages.filter(row=>row.photo==='site'||visible.has(row.photo)):messages;
+      return send(200,message?messages:{enabled,messages:feed});
     }
     if(m==='POST'){
       if(!enabled)fail(403,'暂时不接受新留言。');
-      throttle('comment:'+req.socket.remoteAddress,5,60000);
+      throttle('comment:'+visitor,5,60000);
+      if(guest)throttle('public-comments',120,60000);
       const v=await json(req,4096),name=str(v?.name??'',24)||'访客',text=str(v?.body,160,true);
       if(db.prepare('SELECT 1 FROM messages WHERE photo=? AND body=? AND created>?').get(photo,text,Date.now()-300000))fail(409,'这条留言已提交。');
       db.prepare('INSERT INTO messages VALUES(?,?,?,?,?,?)').run(randomUUID(),photo,name,text,'pending',Date.now());return send(201,{ok:true});
     }}
-  if(m==='POST'&&p==='/api/report'){throttle('report',10,60000);const v=await json(req);db.prepare("UPDATE messages SET status='reported' WHERE id=? AND status='approved'").run(str(v.id,80));return send(200,{ok:true})}
+  if(m==='POST'&&(p==='/api/report'||(guest&&p==='/api/public/report'))){
+    throttle('report:'+visitor,10,60000);
+    if(guest)throttle('public-reports',120,60000);
+    const v=await json(req,4096),id=str(v?.id,80,true);
+    if(guest){
+      const message=db.prepare("SELECT photo FROM messages WHERE id=? AND status='approved'").get(id);
+      if(!message||(message.photo!=='site'&&!(await publishedIds())?.has(message.photo)))return send(200,{ok:true});
+    }
+    db.prepare("UPDATE messages SET status='reported' WHERE id=? AND status='approved'").run(id);
+    return send(200,{ok:true});
+  }
   if(!p.startsWith('/api/admin'))fail(404,'页面不存在。');
   if(!auth)fail(401,'请使用本机管理口令登录。');
+  if(p==='/api/admin/publication/preview'&&m==='GET'){
+    return send(200,publisher.preview(url.searchParams.get('selectionVersion'),url.searchParams.get('catalogVersion')));
+  }
   if(p==='/api/admin/publication'&&m==='GET'){
+    if(url.searchParams.get('status')==='only')return send(200,publisher.status());
     return send(200,await publisher.inspect());
   }
   if(p==='/api/admin/publication'&&m==='POST'){
-    const {mode,selectionVersion,catalogVersion}=await json(req);
+    const {mode,selectionVersion,catalogVersion,verificationRelease}=await json(req);
     if(!['publish','verify'].includes(mode))fail(400,'发布操作无效。');
-    return send(202,publisher.start(mode,selectionVersion,catalogVersion));
+    return send(202,publisher.start(mode,selectionVersion,catalogVersion,verificationRelease));
   }
   if(m==='GET'&&p==='/api/admin/preview'){
     const entry=get(url.searchParams.get('id')||'');
@@ -260,36 +332,75 @@ const route=async(req,res,remote=false)=>{
     return send(200,store.messagePage(status,requestedPage));
   }
   if(m==='GET'&&p==='/api/admin'){
-    const entries=store.rows().filter(r=>r.kind!=='ads');
-    return send(200,{entries,discussion:pref('discussion',true),closed:entries.filter(r=>r.kind==='photo'&&!pref('discussion:'+r.id,true)).map(r=>r.id),messages:url.searchParams.get('messages')==='none'?[]:db.prepare('SELECT * FROM messages ORDER BY created DESC LIMIT 500').all()});
+    const rows=store.rows().filter(r=>r.kind!=='ads');
+    const entries=publisher.withPhotoStatus(rows,publisher.queuedPhotos(rows));
+    return send(200,{entries,publishing:publisher.status().busy,discussion:pref('discussion',true),closed:entries.filter(r=>r.kind==='photo'&&!pref('discussion:'+r.id,true)).map(r=>r.id),messages:url.searchParams.get('messages')==='none'?[]:db.prepare('SELECT * FROM messages ORDER BY created DESC LIMIT 500').all()});
+  }
+  if(m==='GET'&&p==='/api/admin/upload'){
+    const id=url.searchParams.get('id');
+    if(!receiptPattern.test(id))fail(400,'上传编号无效，请重新选片。');
+    const row=get(id);
+    if(row?.kind==='photo')return send(200,{entry:publisher.withPhotoStatus([row])[0]});
+    if(store.deletedPhoto(id))fail(409,'这次上传的作品已删除，请重新选片。');
+    return send(200,{saving:writingPhotos.has(id)});
   }
   if(m==='POST'&&p==='/api/admin/upload'){
     const name=str(url.searchParams.get('title')||'未命名作品',120,true);
     const id=req.headers['x-upload-id']??randomUUID();
     if(!receiptPattern.test(id))fail(400,'上传编号无效，请重新选片。');
     if(Number(req.headers['content-length'])>MAX_BYTES)fail(413,'每张照片最多 36 MiB。');
-    const {status,entry}=await storePhoto(id,name,await body(req,MAX_BYTES));
-    return send(status,{id,entry});
+    const {status,entry,duplicate}=await storePhoto(id,name,await body(req,MAX_BYTES),req.headers['x-check-duplicate']==='1');
+    if(duplicate!==undefined)return send(409,{code:'duplicate',error:'作品库已有相同原件「'+duplicate+'」。'});
+    return send(status,{id,entry:status===201?entry:publisher.withPhotoStatus([entry])[0]});
   }
   if(m==='POST'&&p==='/api/admin/upload-placement'){
-    const v=await json(req),photoIds=ids(v.photos,'photo');
+    const v=await json(req,524288);
     const moduleId=typeof v.destination==='string'&&v.destination.startsWith('module:')?v.destination.slice(7):null;
     db.exec('BEGIN IMMEDIATE');
     try{
     const entry=get(moduleId===null?str(v.destination,100,true):'folio');
-    if(!entry||(moduleId===null&&entry.kind!=='collection'))fail(404,'所选系列已不存在。');
+    if(!entry||(moduleId===null&&entry.kind!=='collection'))fail(404,'所选子版块已不存在。');
     const value=entry.draft,target=moduleId===null?value:value.modules?.find(item=>item.id===moduleId);
     if(!target)fail(404,'所选首页模块已不存在。');
-    const photos=mergeUploadOrder(target.photos,photoIds);
-    if(moduleId===null){validateSectionAdditions(store,entry.id,photoIds);recordSelection(store,entry,photoIds)}
+    let additions=v.photos,order=v.photos;
+    if(v.batch!==undefined){
+      if(typeof v.batch!=='string'||!receiptPattern.test(v.batch)||!Array.isArray(v.order)||v.order.length>3000||
+        v.order.some(id=>typeof id!=='string'||!receiptPattern.test(id))||!Array.isArray(v.photos))
+        fail(400,'上传清单无效，请重新选片。');
+      const batchOrder=new Set(v.order);
+      if(batchOrder.size!==v.order.length||v.photos.length>v.order.length||v.photos.some(id=>!batchOrder.has(id)))
+        fail(400,'上传顺序无效，请重新选片。');
+      // A lost response must not undo an editor's later removal, move or hide.
+      const received=db.prepare('SELECT 1 FROM upload_placements WHERE photo=? AND batch=? AND destination=?');
+      additions=v.photos.filter(id=>!store.deletedPhoto(id)&&!received.get(id,v.batch,v.destination));
+      const allowed=new Set([...target.photos,...additions]);
+      order=v.order.filter(id=>allowed.has(id));
+    }
+    const requested=ids(additions,'photo');
+    // A batch may span several editors' changes. Keep other sections intact
+    // and commit the remaining selections in their original relative order.
+    const conflicts=moduleId===null&&v.batch!==undefined?sectionConflicts(store,entry.id,requested):new Map();
+    const photoIds=requested.filter(id=>!conflicts.has(id));
+    if(conflicts.size)order=order.filter(id=>!conflicts.has(id));
+    const photos=mergeUploadOrder(target.photos,order);
+    if(moduleId===null){
+      if(v.batch===undefined)validateSectionAdditions(store,entry.id,photoIds);
+      recordSelection(store,entry,photoIds);
+    }
     if(photos.length!==target.photos.length){
       target.photos=photos;
       const draft=clean(entry.kind,value);
       db.prepare('UPDATE entries SET draft=?,rev=rev+1 WHERE id=?').run(JSON.stringify(draft),entry.id);
     }
+    if(v.batch!==undefined){
+      const remember=db.prepare('INSERT OR REPLACE INTO upload_placements(photo,batch,destination) VALUES(?,?,?)');
+      // A lost reply must not turn a skipped conflict into a new selection.
+      for(const id of requested)remember.run(id,v.batch,v.destination);
+    }
     const pendingPreview=moduleId===null&&Boolean(entry.live)&&get('layout').live.collections.includes(entry.id);
     db.exec('COMMIT');
-    return send(200,{previousRev:entry.rev,entry:get(entry.id),pendingPreview});
+    return send(200,{previousRev:entry.rev,entry:get(entry.id),pendingPreview,order,conflicts:Object.fromEntries(conflicts),
+      queuedPhotos:moduleId===null?publisher.queuedPhotos():undefined});
     }catch(error){db.exec('ROLLBACK');throw error}
   }
   if(m==='POST'&&p==='/api/admin/themes'){
@@ -310,12 +421,28 @@ const route=async(req,res,remote=false)=>{
     add(id,'collection',section);return send(201,{id});
   }
   if(m==='POST'&&p==='/api/admin/discussion'){const v=await json(req);if(v.id&&get(v.id)?.kind!=='photo')fail(400,'作品不存在。');setPref(v.id?'discussion:'+v.id:'discussion',v.enabled===true);return send(200,{ok:true})}
-  if(m==='POST'&&p==='/api/admin/moderate'){const v=await json(req);if(!['approved','rejected'].includes(v.status))fail(400,'审核状态无效。');db.prepare('UPDATE messages SET status=? WHERE id=?').run(v.status,str(v.id,80));return send(200,{ok:true})}
+  if(m==='POST'&&p==='/api/admin/moderate'){
+    const {id,status,expectedStatus}=await json(req);
+    if(!['approved','rejected'].includes(status))fail(400,'审核状态无效。');
+    if(!['pending','approved','reported','rejected'].includes(expectedStatus)||expectedStatus===status)
+      fail(409,'请刷新留言列表后重新审核。');
+    const result=db.prepare('UPDATE messages SET status=? WHERE id=? AND status=?').run(status,str(id,80),expectedStatus);
+    if(!result.changes)fail(409,'这条留言的状态已变化，请核对后重新审核。');
+    return send(200,{ok:true});
+  }
+  const sectionToDelete=p.match(/^\/api\/admin\/collections\/([\w-]+)$/);
+  if(m==='DELETE'&&sectionToDelete){
+    const {rev}=await json(req);
+    if(publisher.status().busy)fail(409,'主站正在发布，请在发布结束后删除子版块。');
+    store.deleteSection(sectionToDelete[1],rev);
+    return send(200,{ok:true});
+  }
   const edit=p.match(/^\/api\/admin\/entries\/([\w-]+)$/);
   if(m==='DELETE'&&edit){
     const {rev}=await json(req);
     if(publisher.status().busy)fail(409,'主站正在发布，请在发布结束后删除照片。');
     await store.deletePhoto(edit[1],rev);
+    originalSizes.delete(edit[1]);
     return send(200,{ok:true});
   }
   if(m==='POST'&&edit){const v=await json(req,edit[1]==='folio'?FOLIO_BODY_BYTES:undefined),r=get(edit[1]);if(!r || r.kind==='ads')fail(404,'内容不存在。');if(v.rev!==r.rev)fail(409,'内容已在其他窗口更新，请刷新后重试。');
@@ -332,7 +459,7 @@ const route=async(req,res,remote=false)=>{
       const result=db.prepare("UPDATE entries SET draft=?,live=?,rev=rev+1 WHERE id='layout' AND rev=?")
         .run(JSON.stringify(draft),JSON.stringify(live),r.rev);
       if(result.changes!==1)fail(409,'排列已在其他窗口更新，请刷新后重试。');
-      return send(200,{ok:true,entries:[get('layout')]});
+      return send(200,{ok:true,entries:[get('layout')],queuedPhotos:publisher.queuedPhotos()});
     }
     // Inline renaming must not submit the section's other edits or pending photos.
     if(v.action==='rename'){
@@ -377,10 +504,11 @@ const route=async(req,res,remote=false)=>{
       }
       db.exec('COMMIT');
     }catch(e){db.exec('ROLLBACK');throw e}
-    return send(200,{ok:true,entries:updatedIds.map(get)});
+    const queuedPhotos=['collection','layout'].includes(r.kind)?publisher.queuedPhotos():undefined;
+    return send(200,{ok:true,entries:publisher.withPhotoStatus(updatedIds.map(get),queuedPhotos),queuedPhotos});
   }
   fail(404,'接口不存在。');
- }catch(e){if(!e.status)console.error(e);if(!res.headersSent)send(e.status||500,{error:e.status?e.message:'服务暂时不可用。'})}
+ }catch(e){if(req.aborted||res.destroyed)return;if(!e.status)console.error(e);if(!res.headersSent)send(e.status||500,{error:e.status?e.message:'服务暂时不可用。'})}
 };
 const localServer=http.createServer(route).listen(port,'127.0.0.1',()=>console.log('Portfolio: '+origin+'\nAdmin: '+origin+'/admin\nPassword file: '+passFile));
 if(remotePort&&remoteEmails.length&&process.env.RESEND_API_KEY){

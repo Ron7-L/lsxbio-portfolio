@@ -1,4 +1,5 @@
 import {esc} from './shared.js';
+import {sectionChoiceContent} from './library.js';
 
 // Keep form values and existing input/change handlers as the single source of truth.
 export function showChoices(host) {
@@ -9,7 +10,7 @@ export function showChoices(host) {
     const title = select.getAttribute('aria-label') || label?.firstChild?.textContent.trim() || '选择项目';
     const options = [...select.options];
     const grouped = options.some(option => option.parentElement.tagName === 'OPTGROUP');
-    const compact = !grouped && options.length <= 10;
+    const compact = !grouped && options.length <= 10 && !options.some(o=>o.dataset.detail);
     const controls = document.createElement('div');
     controls.className = compact ? 'choice-pills' : 'choice-launch';
     controls.setAttribute('role','group');
@@ -43,7 +44,7 @@ export function showChoices(host) {
       controls.onclick = ev => {const b=ev.target.closest('button');if(b&&!select.disabled)apply(b.dataset.value)};
     } else {
       controls.innerHTML = '<button type="button" aria-haspopup="dialog"></button>';
-      controls.onclick = () => {if(!select.disabled)openChoices(title,options,select.value,apply)};
+      controls.onclick = () => {if(!select.disabled)openChoices(title,[...select.options],select.value,apply)};
     }
     select.addEventListener('change',paint);
     paint();
@@ -64,7 +65,8 @@ function openChoices(title,options,value,onChoose) {
     for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.group===group));
     const q=search.value.trim().toLowerCase();
     results.innerHTML=options.filter(o=>(!group||group===groupOf(o))&&o.textContent.toLowerCase().includes(q)).map(o=>
-      '<button type="button" data-value="'+esc(o.value)+'" aria-pressed="'+(o.value===value)+'"><span>'+esc(o.textContent)+'</span><small>'+esc(groupOf(o))+'</small></button>'
+      '<button type="button" data-value="'+esc(o.value)+'" aria-pressed="'+(o.value===value)+'">'+
+      (o.dataset.detail?sectionChoiceContent(o.dataset):'<span>'+esc(o.textContent)+'</span><small>'+esc(groupOf(o))+'</small>')+'</button>'
     ).join('')||'<p class="note">没有匹配的选项</p>';
   }
   results.onclick=ev=>{const b=ev.target.closest('button');if(b){dialog.close();onChoose(b.dataset.value)}};

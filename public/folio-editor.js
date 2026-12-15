@@ -5,6 +5,7 @@ import {showChoices,bindCardDrag,moveCard,animateReorder} from './dashboard-cont
 import {heroSelection,replaceHeroPhoto,setCarouselOrder} from './carousel.js';
 import {studioPreview,studioCarousel,appendToCarousel,heroTextContext} from './studio-preview.js';
 import {homeCard,linkedNames,renameEntry} from './section-manager.js';
+import {sectionDirectory,sectionLabel,sectionOption} from './library.js';
 export {mountFolioEditor};
 
 const house={lakeside:'湖畔暮色',garden:'园林',court:'庭院',water:'山湖',wood:'林间'};
@@ -136,10 +137,14 @@ function mountFolioEditor(form,value,entries,openTheme,focusTheme,cacheEntry){
  }
  let playlist=[];
  function heroFields(){
-   const {rows:slots}=studioCarousel(f,entries);
+   const {rows:slots,collections}=studioCarousel(f,entries);
    playlist=slots;
    const slides=slots.filter(s=>s.photo);
-   const groupLabel=c=>c.title+' · '+c.photos.length+' 幅';
+   const directory=sectionDirectory(entries,collections);
+   const groupLabel=c=>{
+     const choice=directory.get(c.id);
+     return choice?.detail?sectionLabel(choice):c.title+' · '+c.photos.length+' 幅';
+   };
    // Keep unavailable selections editable without giving them a playback number.
    let position=0;
    const rows=slots.map(({id,photo,series,automatic,selectionIndex},i)=>{
@@ -207,7 +212,11 @@ function mountFolioEditor(form,value,entries,openTheme,focusTheme,cacheEntry){
    const {groups,section,slide,copy,banner}=textContext;
    heroPhoto=slide?.id||'';
    const part=roleMap.hero[role][0];
-   const picker=groups.size?`<label>子版块<select data-caption-section>${options([...groups].map(([id,g])=>[id,g.label]),section||heroPhoto)}</select></label>`:'';
+   const directory=sectionDirectory(entries,textContext.collections);
+   const picker=groups.size?`<label>子版块<select data-caption-section>${[...groups].map(([id,g])=>{
+     const choice=directory.get(id);
+     return sectionOption({...choice,id,name:choice?.detail?choice.name:g.label,selected:id===(section||heroPhoto)});
+   }).join('')}</select></label>`:'';
    let content;
    if(role==='series'||(slide&&role==='title')||!copy){
      const value=role==='series'?(section?'浏览全组 · '+banner.count+' 幅':'无系列入口'):banner[role];

@@ -1,5 +1,6 @@
 import {api,esc as e,media,icon} from './shared.js';
 import {sectionSequence,sectionPlan} from './section-order.js';
+import {sectionDirectory,sectionChoiceContent,sectionLabel} from './library.js';
 
 export function sectionsFor(entries,themeId){
   const order=sectionSequence(entries.find(r=>r.kind==='layout')?.draft);
@@ -39,9 +40,16 @@ export function themeManager({entries,themes,active,selected}){
   const hidden=new Set(sectionPlan(entries.find(r=>r.kind==='layout')?.draft,children).hidden);
   const sortable=children.length>1;
   const grip=sortable?'<span class="section-grip" aria-hidden="true"></span>':'';
-  const section=child=>`<button type="button" data-section-id="${e(child.id)}" aria-pressed="${current===child}"
-    ${sortable?`draggable="true" data-drag="section" data-drop="section" data-key="${e(child.id)}" title="拖动调整顺序 · ${e(child.draft.title)}"`:''}>
-    ${grip}<span>${e(child.draft.title)}</span><small data-count>${child.draft.photos.length} 幅</small><small data-hidden ${hidden.has(child.id)?'':'hidden'}>已隐藏</small>${child.live?'':'<small>草稿</small>'}</button>`;
+  const directory=sectionDirectory(entries);
+  const section=child=>{
+    const choice=directory.get(child.id);
+    const name=child.draft.title;
+    const content=choice.detail?sectionChoiceContent({...choice,name},true):
+      `<span>${e(name)}</span><small data-count>${child.draft.photos.length} 幅</small>`;
+    return `<button type="button" data-section-id="${e(child.id)}" aria-pressed="${current===child}"
+      ${sortable?`draggable="true" data-drag="section" data-drop="section" data-key="${e(child.id)}" title="拖动调整顺序 · ${e(sectionLabel(choice,name))}"`:''}>
+      ${grip}${content}<small data-hidden ${hidden.has(child.id)?'':'hidden'}>已隐藏</small>${child.live?'':'<small>草稿</small>'}</button>`;
+  };
   const arrows=sortable&&current?.kind==='collection'?`<div class="section-arrows" role="group" aria-label="调整子版块顺序">
     <button type="button" data-step="-1" aria-label="前移当前子版块" title="前移当前子版块">${icon('left',16)}</button>
     <button type="button" data-step="1" aria-label="后移当前子版块" title="后移当前子版块">${icon('right',16)}</button>
@@ -98,6 +106,11 @@ export function mountSectionTools(form,themes){
   detail.textContent='立即撤下预览版本，仅保留草稿';
   withdraw.append(detail);
   options.append(withdraw);
+  const remove=document.createElement('button');
+  remove.type='button';remove.id='delete-section';
+  remove.textContent='删除子版块';
+  remove.setAttribute('aria-haspopup','dialog');
+  options.append(remove);
   actions.append(more);find('.section-tools').append(actions);
   function toggle(open){
     options.hidden=!open;
@@ -165,6 +178,63 @@ export function mountSectionTools(form,themes){
     if(width!==intro.clientWidth){width=intro.clientWidth;resize()}
   });
   observer.observe(intro);
+}
+
+export function requestSectionName(themeTitle){
+  const dialog=document.createElement('dialog');
+  dialog.className='name-dialog';
+  dialog.setAttribute('aria-labelledby','create-section-title');
+  dialog.innerHTML=`<form>
+    <header><h2 id="create-section-title">新增子版块</h2></header>
+    <p class="note">创建在「${e(themeTitle)}」下，先保存为草稿。</p>
+    <label>子版块名称<input name="title" required maxlength="100" autocomplete="off" autofocus></label>
+    <div class="actions"><button type="button">取消</button><button type="submit" class="solid" disabled>创建子版块</button></div>
+  </form>`;
+  document.body.append(dialog);
+  const input=dialog.querySelector('input'),submit=dialog.querySelector('[type=submit]');
+  input.oninput=()=>{submit.disabled=!input.value.trim()};
+  dialog.querySelector('[type=button]').onclick=()=>dialog.close();
+  dialog.querySelector('form').onsubmit=ev=>{
+    ev.preventDefault();
+    if(input.value.trim())dialog.close('create');
+  };
+  return new Promise(resolve=>{
+    dialog.onclose=()=>{dialog.remove();resolve(dialog.returnValue==='create'?input.value.trim():'')};
+    dialog.showModal();
+  });
+}
+
+export function confirmSectionRemoval(section,choice){
+  const dialog=document.createElement('dialog');
+  dialog.className='name-dialog photo-confirm';
+  dialog.setAttribute('aria-labelledby','remove-section-title');
+  dialog.setAttribute('aria-describedby','remove-section-info');
+  const count=new Set([...section.draft.photos,...(section.live?.photos||[])]).size;
+  const liveName=section.live&&section.live.title!==section.draft.title?'预览名称为「'+e(section.live.title)+'」。':'';
+  dialog.innerHTML=`<header><h2 id="remove-section-title">删除子版块？</h2><small>第 1 步，共 2 步</small></header>
+    <div class="photo-target">${sectionChoiceContent(choice)}</div>
+    <div id="remove-section-info"><p>${liveName}删除后无法恢复这个子版块的名称、简介、轮播配文和选片顺序。</p>
+    <p>${count?'作品库会保留关联的 '+count+' 幅作品。作品留言也会保留。':'所属主题和作品库不受影响。'}${section.live?'主站将在下次发布后更新。':''}</p></div>
+    <footer><button type="button" autofocus>取消</button><button type="button" class="delete-control">继续删除</button></footer>`;
+  document.body.append(dialog);
+  const [cancel,confirm]=dialog.querySelectorAll('button');
+  cancel.onclick=()=>dialog.close();
+  confirm.onclick=()=>{
+    dialog.querySelector('h2').textContent='确认删除子版块？';
+    dialog.querySelector('small').textContent='第 2 步，共 2 步';
+    const detail=dialog.querySelector('#remove-section-info');
+    detail.innerHTML='<label><input type="checkbox">我已核对名称，确认只删除子版块，保留照片</label>';
+    const check=detail.querySelector('input');
+    confirm.disabled=true;
+    confirm.textContent='确认删除子版块';
+    check.onchange=()=>{confirm.disabled=!check.checked};
+    confirm.onclick=()=>{if(check.checked)dialog.close('delete')};
+    check.focus();
+  };
+  return new Promise(resolve=>{
+    dialog.onclose=()=>{dialog.remove();resolve(dialog.returnValue==='delete')};
+    dialog.showModal();
+  });
 }
 
 export function linkedNames(entries,themeId){

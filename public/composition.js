@@ -52,3 +52,27 @@ export function mergeUploadOrder(existing,batch){
   }
   return existing.flatMap(id=>[...(before.get(id)||[]),id]).concat(pending);
 }
+
+// Only queued additions enter a release. Preserve the submitted section copy,
+// cover and existing order, including photos removed in an unrelated draft.
+export function queuedAdditions(section,selected){
+  const live=new Set(section.live.photos);
+  return section.draft.photos.filter(id=>!live.has(id)&&selected(id));
+}
+
+export function projectEntries(get,groups){
+  const pending=new Map();
+  for(const group of groups){
+    const r=get(group.id),ids=group.photos.map(p=>p.id);
+    const selected=new Set([...r.live.photos,...ids]);
+    const photos=mergeUploadOrder(r.live.photos,r.draft.photos.filter(id=>selected.has(id)));
+    const live={...r.live,photos};
+    live.cover||=photos[0];
+    pending.set(r.id,live);
+    for(const id of ids){
+      const photo=get(id);
+      if(!photo.live)pending.set(id,photo.draft);
+    }
+  }
+  return pending;
+}

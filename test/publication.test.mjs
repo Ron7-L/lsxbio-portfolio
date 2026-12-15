@@ -6,9 +6,10 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {openStore} from '../lib/store.mjs';
-import {createPublisher, stagePublication, uploadedFiles, verifyRelease, wranglerEnvironment} from '../lib/publication.mjs';
+import {createPublisher, stagePublication, uploadedFiles, verifyRelease, matchRelease, wranglerEnvironment} from '../lib/publication.mjs';
 import {recordSelection} from '../lib/section-release.mjs';
 import {describeChanges} from '../public/publication-dialog.js';
+import {photoStateLabel,photoNotice} from '../public/library.js';
 import worker from '../cloudflare/worker.mjs';
 
 async function setup(t) {
@@ -177,6 +178,14 @@ test('pending selections are previewed without writes and compared only against 
   const {selection}=await publisher.inspect();
   assert.equal(selection.changes.added,1);
   assert.equal(selection.photos,2);
+  const queued=publisher.withPhotoStatus([store.get('draft-one')])[0];
+  assert.equal(photoStateLabel(queued),'待发布');
+  assert.match(photoNotice(queued),/发布清单/);
+  assert.deepEqual(publisher.queuedPhotos(),['draft-one']);
+  const projected=publisher.preview(selection.version,selection.catalogVersion);
+  assert.throws(()=>publisher.preview(selection.version,'stale'),{status:409});
+  assert.throws(()=>publisher.preview('stale',selection.catalogVersion),{status:409});
+  assert.deepEqual(projected.collections.find(c=>c.id==='album').photos,['draft-one']);
   assert.equal(store.get('draft-one').live,null);
   assert.deepEqual(store.get('album').live.photos,[]);
   assert.throws(()=>publisher.start('publish',selection.version,'stale'),{status:409});
@@ -186,12 +195,177 @@ test('pending selections are previewed without writes and compared only against 
   const result=await finished(publisher);
   assert.equal(result.phase,'unconfirmed');
   assert.equal(result.digest,selection.catalogVersion);
+  assert.deepEqual(store.catalog(),projected);
+  assert.equal(photoStateLabel(publisher.withPhotoStatus([store.get('draft-one')])[0]),'主站待核验');
+  assert.deepEqual(publisher.queuedPhotos(),[]);
   const peer=createPublisher(store,provider,{checks:1});
   assert.equal((await peer.inspect()).selection.changes.added,1);
   visible=true;
   peer.start('verify');
   assert.equal((await finished(peer)).phase,'confirmed');
+  assert.equal(photoStateLabel(peer.withPhotoStatus([store.get('draft-one')])[0]),'主站已上线');
+  assert.ok(store.catalog().photos.every(p=>!('inRelease' in p)));
   assert.equal((await peer.inspect()).selection.changes.unchanged,true);
+});
+
+test('a newly promoted photo stays uncertain after preview removal until verification and withdrawal',async t=>{
+  const {store}=await setup(t);
+  let verified=false;
+  const provider={configured:()=>true,async upload(){return 'version'},async promote(){},async verify(){return verified}};
+  const publisher=createPublisher(store,provider,{checks:1});
+  const hide=store.db.prepare('UPDATE entries SET live=NULL WHERE id=?');
+  const submit=store.db.prepare('UPDATE entries SET live=draft WHERE id=?');
+  const row=(id='public-one')=>publisher.withPhotoStatus([store.get(id)])[0];
+  publisher.start();await finished(publisher);
+  assert.equal(photoStateLabel(row()),'主站待核验');
+  hide.run('public-one');
+  submit.run('draft-one');
+  assert.equal(photoStateLabel(row('draft-one')),'已提交预览');
+  assert.equal(photoStateLabel(row()),'主站待核验');
+  assert.match(photoNotice(row()),/仍可见/);
+  const restarted=createPublisher(store,provider,{checks:1});
+  verified=true;
+  restarted.start('verify');await finished(restarted);
+  assert.equal(photoStateLabel(row()),'主站待下架');
+  restarted.start();await finished(restarted);
+  assert.equal(photoStateLabel(row()),'仅草稿');
+  assert.equal(photoStateLabel(row('draft-one')),'主站已上线');
+});
+
+test('a retry that fails before switching cannot turn unresolved photos into private drafts',async t=>{
+  const {store}=await setup(t);
+  const provider={configured:()=>true,async upload(){return 'version'},async promote(){},async verify(){return false}};
+  const publisher=createPublisher(store,provider,{checks:1});
+  publisher.start();await finished(publisher);
+  store.db.prepare('UPDATE entries SET live=NULL WHERE id=?').run('public-one');
+  provider.upload=async()=>{throw Error('offline')};
+  publisher.start();
+  assert.equal((await finished(publisher)).phase,'failed');
+  assert.equal(photoStateLabel(publisher.withPhotoStatus([store.get('public-one')])[0]),'主站待核验');
+  provider.upload=async()=>'v2';provider.verify=async()=>true;
+  publisher.start();await finished(publisher);
+  assert.equal(photoStateLabel(publisher.withPhotoStatus([store.get('public-one')])[0]),'仅草稿');
+});
+
+test('failed retries keep the last switch verifiable after restart without deploying new edits',async t=>{
+  const {store}=await setup(t);
+  let uploads=0,switches=0,visible=false,probe;
+  const provider={
+    configured:()=>true,
+    async upload(){if(++uploads>1)throw Error('offline');return 'first'},
+    async promote(){switches++},
+    async verify({release,digest}){probe={release,digest};return visible}
+  };
+  const publisher=createPublisher(store,provider,{checks:1});
+  publisher.start();
+  const first=await finished(publisher);
+  assert.equal(first.phase,'unconfirmed');
+  store.db.prepare("UPDATE entries SET live=draft WHERE id='draft-one'").run();
+  for(let i=0;i<2;i++){
+    publisher.start();
+    const failed=await finished(publisher);
+    assert.equal(failed.phase,'failed');
+    assert.equal(failed.verificationRelease,first.release);
+    assert.notEqual(failed.digest,first.digest);
+  }
+  const restarted=createPublisher(store,provider,{checks:1});
+  assert.throws(()=>restarted.start('verify',undefined,undefined,'stale'),{status:409});
+  visible=true;
+  restarted.start('verify',undefined,undefined,first.release);
+  const checked=await finished(restarted);
+  assert.equal(checked.phase,'confirmed');
+  assert.equal(checked.version,'first');
+  assert.equal(checked.verificationRelease,undefined);
+  assert.deepEqual(probe,{release:first.release,digest:first.digest});
+  assert.equal(uploads,3);assert.equal(switches,1);
+  assert.equal((await restarted.inspect()).selection.changes.added,1);
+  assert.equal(photoStateLabel(restarted.withPhotoStatus([store.get('draft-one')])[0]),'已提交预览');
+  assert.throws(()=>restarted.start('verify'),{status:409});
+});
+
+test('after multiple failed switches a recheck recognizes the actual release without declaring new edits live',async t=>{
+  const {store}=await setup(t);
+  const versions=[];
+  let online,visible=false,promotions=0;
+  const provider={
+    configured:()=>true,
+    async upload(dir,release){
+      const bytes=await readFile(path.join(dir,'assets/data/catalog.json'));
+      versions.push({release,digest:createHash('sha256').update(bytes).digest('hex'),bytes});
+      return 'v'+versions.length;
+    },
+    async promote(){
+      if(++promotions===1)online=versions[0];
+      else throw Error('切换中断');
+    },
+    match:rows=>matchRelease(rows,async url=>{
+      if(!visible)throw Error('offline');
+      const {release,digest,bytes}=online;
+      return new Response(url.includes('publication.json')?JSON.stringify({release,digest}):bytes);
+    })
+  };
+  const publisher=createPublisher(store,provider,{checks:1});
+  publisher.start();
+  const first=await finished(publisher);
+  assert.equal(first.phase,'unconfirmed');
+  store.db.prepare("UPDATE entries SET live=draft WHERE id='draft-one'").run();
+  for(let i=0;i<2;i++){
+    publisher.start();
+    assert.equal((await finished(publisher)).phase,'unconfirmed');
+  }
+  const peer=createPublisher(store,provider,{checks:1});
+  const latest=versions.at(-1);
+  assert.equal(peer.status().verificationRelease,latest.release);
+  peer.start('verify');
+  assert.equal((await finished(peer)).phase,'unconfirmed');
+  visible=true;
+  peer.start('verify');
+  const earlier=await finished(peer);
+  assert.equal(earlier.phase,'failed');
+  assert.equal(earlier.verifiedEarlier,true);
+  assert.equal(earlier.verificationRelease,latest.release);
+  assert.equal(store.pref('cloudflare-publication-confirmed').release,first.release);
+  assert.equal(store.pref('cloudflare-publication-confirmed').version,'v1');
+  const badge=id=>photoStateLabel(peer.withPhotoStatus([store.get(id)])[0]);
+  assert.equal(peer.withPhotoStatus([store.get('public-one')])[0].siteStatus,'published');
+  assert.equal(badge('public-one'),'草稿有修改');
+  assert.equal(badge('draft-one'),'已提交预览');
+  assert.equal((await peer.inspect()).selection.changes.added,1);
+  online=latest;
+  peer.start('verify',undefined,undefined,latest.release);
+  assert.equal((await finished(peer)).phase,'confirmed');
+  assert.equal(store.pref('cloudflare-publication-confirmed').release,latest.release);
+  assert.deepEqual(store.pref('cloudflare-publication-pending-manifests'),[]);
+  assert.equal(badge('draft-one'),'主站已上线');
+  assert.equal(versions.length,3);assert.equal(promotions,3);
+});
+
+test('photo badges distinguish preview, failed deploys, verified metadata and withdrawal',async t=>{
+  const {store}=await setup(t);
+  let visible=false;
+  const provider={configured:()=>true,async upload(){return 'v1'},async promote(){},async verify(){return visible}};
+  const publisher=createPublisher(store,provider,{checks:1});
+  const label=id=>photoStateLabel(publisher.withPhotoStatus([store.get(id)])[0]);
+  const id='public-one';
+  assert.equal(label('draft-one'),'仅草稿');
+  assert.equal(label(id),'草稿有修改');
+  store.db.prepare('UPDATE entries SET live=draft WHERE id=?').run(id);
+  assert.equal(label(id),'已提交预览');
+  assert.equal(photoStateLabel(store.get(id)),'已提交预览');
+  publisher.start();await finished(publisher);
+  assert.equal(label(id),'主站待核验');
+  visible=true;
+  publisher.start('verify');await finished(publisher);
+  assert.equal(label(id),'主站已上线');
+  assert.equal(store.catalog().photos[0].siteStatus,undefined);
+  const value=JSON.stringify({title:'修改资料'});
+  store.db.prepare('UPDATE entries SET draft=?,live=? WHERE id=?').run(value,value,id);
+  assert.equal(label(id),'主站待更新');
+  provider.upload=async()=>{throw Error('上传失败')};
+  publisher.start();await finished(publisher);
+  assert.equal(label(id),'主站待更新');
+  store.db.prepare('UPDATE entries SET live=NULL WHERE id=?').run(id);
+  assert.equal(label(id),'主站待下架');
 });
 
 test('transfer totals are static files from Wrangler, never the catalog count',()=>{

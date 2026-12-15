@@ -1,26 +1,71 @@
-import {esc, media} from './shared.js';
+import {esc, media, icon} from './shared.js';
+import {sectionChoices,sectionDirectory} from './section-order.js';
+export {sectionChoices,sectionDirectory};
 import {heroSelection} from './carousel.js';
 
 const pageSize = 12;
 const filters = {query: '', state: '', collection: '', page: 0, batch:false};
-let lastUpload=new Set();
-const stateLabels = {draft: '未公开', changed: '有未发布修改', published: '已发布'};
+let lastUpload=new Map();
+const stateLabels = {draft:'仅草稿',queued:'待发布',changed:'草稿有修改',preview:'已提交预览',update:'主站待更新',
+  unconfirmed:'主站待核验',published:'主站已上线',withdraw:'主站待下架'};
 
 function publicationState(entry) {
-  if (!entry.live) return 'draft';
-  return Object.keys(entry.draft).some(key => entry.draft[key] !== entry.live[key])
-    ? 'changed' : 'published';
+  if(entry.siteStatus==='unconfirmed')return 'unconfirmed';
+  if(!entry.live)return entry.inRelease?'queued':entry.siteStatus==='withdraw'?'withdraw':'draft';
+  if (Object.keys({...entry.live,...entry.draft}).some(key=>entry.draft[key]!==entry.live[key]))return 'changed';
+  return ['published','update'].includes(entry.siteStatus)?entry.siteStatus:'preview';
 }
 
 export function collectionLabels(entries){
-  const titles=new Map();
-  for(const {draft} of entries)titles.set(draft.title,(titles.get(draft.title)||0)+1);
-  return new Map(entries.map(({id,draft},index)=>[id,titles.get(draft.title)>1
-    ? draft.title+' · '+draft.photos.length+' 幅 · 系列 '+String(index+1).padStart(2,'0') : draft.title]));
+  return new Map(sectionChoices(entries).map(c=>[c.id,sectionLabel(c)]));
+}
+
+export const sectionLabel=(choice,name=choice.name)=>choice.detail?name+' · '+choice.detail:name;
+
+export function sectionOption(choice){
+  const data=choice.detail?' data-name="'+esc(choice.name)+'" data-detail="'+esc(choice.detail)+'" data-thumb="'+esc(choice.thumb)+'"':'';
+  return '<option value="'+esc(choice.id)+'"'+data+(choice.selected?' selected':'')+'>'+esc(sectionLabel(choice))+'</option>';
+}
+
+export function sectionChoiceContent({name,detail,thumb,number,count},editableCount=false){
+  if(!detail)return '<span>'+esc(name)+'</span>';
+  const image=thumb?'<img loading="lazy" draggable="false" alt="" src="'+esc(media(thumb))+'">':icon('mount',18);
+  const meta=editableCount?esc(number)+' · <span data-count>'+esc(count)+' 幅</span>':esc(detail);
+  return '<span class="section-cover" aria-hidden="true">'+image+'</span><span class="section-choice">'+esc(name)+'<small>'+meta+'</small></span>';
 }
 
 export function photoStateLabel(entry) {
-  return stateLabels[publicationState(entry)];
+  const state=publicationState(entry);
+  return stateLabels[state]+(entry.inRelease&&state!=='queued'?' · 位置待发布':'');
+}
+
+// A homepage placement can coexist with a section. It never reserves the
+// photo for that section or implies that it is in the publication queue.
+export function homePlacements(folio,entries,slides){
+  const positions=new Map();
+  if(!folio)return positions;
+  const excluded=new Set([...(folio.removedModules||[]),...(folio.hiddenModules||[])]);
+  function add(id,key,title,hidden=false){
+    if(!id)return;
+    if(!positions.has(id))positions.set(id,[]);
+    positions.get(id).push(title+(hidden||excluded.has(key)?' · 隐藏':''));
+  }
+  for(const slide of slides||heroSelection(folio).map(id=>({id}))){
+    add(slide.id,'hero',slide.automatic?'首页轮播 · 子版块封面':'首页轮播');
+  }
+  for(const m of folio.modules||[])for(const id of m.photos)add(id,m.id,'首页 › '+m.title);
+  for(const key of ['plates','details'])for(const card of folio[key]||[]){
+    const title=entries.find(r=>r.id===card.target)?.draft?.title||card.title;
+    add(card.image,key,'首页卡片 › '+title,!card.visible);
+  }
+  return positions;
+}
+
+export function photoNotice(entry){
+  if(entry.siteStatus==='unconfirmed')return (entry.live?'主站状态尚未确认。':'已从预览移除，主站可能仍可见。')+'请打开「发布到主站」查看核验进度。';
+  if(entry.inRelease)return entry.live?'新位置已加入发布清单。发布时使用已提交到预览的照片资料。':'已加入发布清单。确认发布时会一起提交这张照片的已保存资料。';
+  if(!entry.live&&entry.siteStatus==='withdraw')return '已从预览移除。再次发布到主站后，访客才看不到这张照片。';
+  return '';
 }
 
 // The uploader initially uses the filename for both the title and alt text.
@@ -32,7 +77,7 @@ export function photoFieldsValue(fields,original){
 
 export function rememberUpload(ids,view=false){
   if(!ids.length)return;
-  lastUpload=new Set(ids);
+  lastUpload=new Map(ids.map((id,index)=>[id,index]));
   if(view)Object.assign(filters,{query:'',state:'',collection:'',page:0,batch:true});
   else filters.batch=false;
 }
@@ -44,11 +89,14 @@ export function filterLibraryBySection(id){
 // Reserve photos in other drafts and in other submitted sections, just like the server.
 export function sectionLibraryRows(entries,sectionId,selected,additions=new Set()){
   const reserved=new Map(),included=new Set(selected);
+  const directory=sectionDirectory(entries);
   for(const row of entries){
     if(row.kind!=='collection'||row.id===sectionId)continue;
     for(const key of ['draft','live']){
       const owner=row[key];
-      for(const id of owner?.photos||[])if(!reserved.has(id))reserved.set(id,owner.title);
+      const choice=directory.get(row.id);
+      const label=owner&&sectionLabel(choice,choice.detail?(key==='live'?choice.submittedName:choice.name):owner.title);
+      for(const id of owner?.photos||[])if(!reserved.has(id))reserved.set(id,label);
     }
   }
   const buckets=[[],[],[]];
@@ -109,12 +157,13 @@ export function photoLibraryMarkup() {
       <label>所属子版块<select id="library-series"></select></label>
     </div>
     <div class="library-summary"><span id="library-count" role="status"></span><button type="button" id="last-upload" hidden>本次上传</button><button type="button" id="edit-filtered-section" hidden></button><button type="button" id="clear-filters">清除筛选</button></div>
+    <div class="library-outside" hidden><span role="status"></span><button type="button">定位作品</button></div>
     <div class="library-grid" id="library-grid"></div>
     <nav class="library-pages" aria-label="作品库分页" id="library-pages"></nav>
   </section>`;
 }
 
-export function mountPhotoLibrary(host, photos, collections, activeId, onSelect, sectionPath, onSection, keepEditor=false) {
+export function mountPhotoLibrary(host, photos, collections, activeId, onSelect, directory, onSection, afterEdit=false, isDirty=()=>false) {
   const search = host.querySelector('#library-search');
   const state = host.querySelector('#library-state');
   const series = host.querySelector('#library-series');
@@ -122,13 +171,14 @@ export function mountPhotoLibrary(host, photos, collections, activeId, onSelect,
   const grid = host.querySelector('#library-grid');
   const pager = host.querySelector('#library-pages');
   const batch=host.querySelector('#last-upload');
+  const outside=host.querySelector('.library-outside');
   batch.hidden=!photos.some(row=>lastUpload.has(row.id));
   if(batch.hidden)filters.batch=false;
   const collectionPhotos = new Map(collections.map(c => [c.id, new Set(c.draft.photos)]));
   const assigned = new Set(collections.flatMap(c => c.draft.photos));
-  const labels=collectionLabels(collections);
+  if(filters.collection!=='none'&&!collectionPhotos.has(filters.collection))filters.collection='';
   series.innerHTML = '<option value="">全部子版块</option><option value="none">未编入子版块</option>' +
-    collections.map(c => '<option value="'+esc(c.id)+'">'+esc(sectionPath?sectionPath(c):labels.get(c.id))+'</option>').join('');
+    [...directory.values()].map(sectionOption).join('');
   search.value = filters.query;
   state.value = filters.state;
   series.value = filters.collection;
@@ -139,23 +189,38 @@ export function mountPhotoLibrary(host, photos, collections, activeId, onSelect,
     const matches = photos.filter(entry => {
       const p = entry.draft;
       if(filters.batch&&!lastUpload.has(entry.id))return false;
-      if (filters.state && publicationState(entry) !== filters.state) return false;
+      if(filters.state==='queued'&&!entry.inRelease)return false;
+      if(filters.state&&filters.state!=='queued'&&publicationState(entry)!==filters.state)return false;
       if (filters.collection === 'none' && assigned.has(entry.id)) return false;
       if (collectionPhotos.has(filters.collection) && !collectionPhotos.get(filters.collection).has(entry.id)) return false;
       return !term || [p.title,p.location].some(value => (value || '').toLocaleLowerCase().includes(term));
     });
+    if(filters.batch)matches.sort((a,b)=>lastUpload.get(a.id)-lastUpload.get(b.id));
     const pages = Math.ceil(matches.length / pageSize);
     filters.page = Math.max(0,Math.min(filters.page,pages-1));
     const slice = matches.slice(filters.page*pageSize,(filters.page+1)*pageSize);
     const editor=host.querySelector('#edit');
-    // Placing or saving can move the current photo outside the active filter.
-    if(editor&&(!keepEditor||editor.hidden))editor.hidden=!matches.some(entry=>entry.id===activeId);
-    keepEditor=false;
+    // Keep unsaved fields in the DOM, but never expose actions for a hidden card.
+    if(editor){
+      editor.hidden=!slice.some(entry=>entry.id===activeId);
+      const current=photos.find(entry=>entry.id===activeId);
+      const dirty=isDirty();
+      outside.hidden=!editor.hidden||!current||(!afterEdit&&!dirty);
+      if(!outside.hidden){
+        outside.querySelector('span').textContent='「'+current.draft.title+'」'+(dirty?'还有未保存的修改。':'现在是「'+photoStateLabel(current)+'」，不在当前结果中。');
+        outside.querySelector('button').textContent=dirty?'返回编辑':'定位作品';
+      }
+      const notice=editor.querySelector('.photo-notice');
+      if(notice&&current){
+        notice.textContent=photoNotice(current);
+        notice.hidden=!notice.textContent;
+      }
+    }
     host.querySelector('#library-count').textContent = matches.length+' 幅作品';
     const section=collections.find(c=>c.id===filters.collection);
     editSection.hidden=!section||!onSection;
     if(!editSection.hidden){
-      editSection.textContent='管理「'+section.draft.title+'」';
+      editSection.textContent='管理「'+sectionLabel(directory.get(section.id),section.draft.title)+'」';
       editSection.onclick=()=>onSection(section);
     }
     grid.innerHTML = slice.map(entry => {
@@ -180,12 +245,23 @@ export function mountPhotoLibrary(host, photos, collections, activeId, onSelect,
     state.dispatchEvent(new Event('change'));series.dispatchEvent(new Event('change'));
   }
   batch.onclick=()=>reset(!filters.batch);
+  outside.querySelector('button').onclick=()=>{
+    reset(false);
+    filters.page=Math.floor(photos.findIndex(entry=>entry.id===activeId)/pageSize);
+    draw();
+    const editor=host.querySelector('#edit');
+    editor?.scrollIntoView({block:'start'});
+    if(isDirty())editor?.querySelector('[name=title]')?.focus({preventScroll:true});
+  };
   host.querySelector('#clear-filters').onclick=()=>reset(false);
   grid.onclick = ev => {
     const button=ev.target.closest('[data-photo]');
     if(!button||onSelect(button.dataset.photo)===false)return;
     grid.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
     activeId=button.dataset.photo;button.setAttribute('aria-pressed','true');
+    outside.hidden=true;
+    const editor=host.querySelector('#edit');
+    if(editor)editor.hidden=false;
   };
   pager.onclick = ev => {const button=ev.target.closest('[data-step]');if(button){filters.page+=Number(button.dataset.step);draw()}};
   draw();
@@ -199,13 +275,15 @@ export function photoReferences(photoId, collections, label=c=>c.draft.title) {
 // Deletion also clears references from submitted versions and hidden homepage modules.
 export function deletionImpact(id,entries){
   const notes=new Set();
+  const directory=sectionDirectory(entries);
   for(const row of entries){
     if(row.kind!=='collection'&&row.kind!=='folio')continue;
     for(const value of [row.draft,row.live]){
       if(!value)continue;
       if(row.kind==='collection'){
-        if(value.photos.includes(id))notes.add('从子版块「'+value.title+'」移出');
-        if(value.cover===id)notes.add('「'+value.title+'」将改用剩余首张作品作封面，无作品时留空');
+        const label=sectionLabel(directory.get(row.id),value.title);
+        if(value.photos.includes(id))notes.add('从子版块「'+label+'」移出');
+        if(value.cover===id)notes.add('「'+label+'」将改用剩余首张作品作封面，无作品时留空');
         continue;
       }
       if(heroSelection(value).includes(id))notes.add('从首页轮播选片中移出');

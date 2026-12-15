@@ -2,18 +2,18 @@ import {carouselSlides,replaceHeroPhoto} from './carousel.js';
 import {studioCarousel,appendToCarousel} from './studio-preview.js';
 import {showChoices,bindCardDrag,moveCard,animateReorder,installCardLight} from './dashboard-controls.js';
 import {newPhotoRefs,mergeUploadOrder,MAX_GALLERY_PHOTOS} from './composition.js';
-import {openUpload,uploadRoute} from './upload-dialog.js';
+import {openUpload,uploadRoute,readUploadSnapshot,destinationsFor} from './upload-dialog.js';
 import {openPublication} from './publication-dialog.js';
 import {mountEmailLogin} from './email-login.js';
-import {homeCard,themeManager,sectionFields,mountSectionTools} from './section-manager.js';
+import {homeCard,themeManager,sectionFields,mountSectionTools,requestSectionName,confirmSectionRemoval} from './section-manager.js';
 import {mountArrangement} from './section-controls.js';
 import {mountFolioEditor} from './folio-editor.js';
 import {api,esc as e,media,icon} from './shared.js';
-import {confirmPhotoAction,mountPhotoLibrary,rememberUpload,photoLibraryMarkup,filterLibraryBySection,mountSectionLibrary,photoFieldsValue} from './library.js';
+import {confirmPhotoAction,mountPhotoLibrary,rememberUpload,photoLibraryMarkup,filterLibraryBySection,mountSectionLibrary,photoFieldsValue,photoNotice,sectionDirectory,sectionOption,sectionLabel,homePlacements} from './library.js';
 const $=q=>document.querySelector(q),root=$('#dashboard');
 const remoteAdmin=location.hostname==='admin.lsxbio.com';
 const previewHome=remoteAdmin?'/preview':'/';
-let creatingSeries=false,pendingSeriesId='',activeTheme,focusTheme;
+let creatingSeries=false,pendingSeries,activeTheme,focusTheme;
 let model,tab='folio',selection={},editOrder=[],studio,formDirty=false;
 const navIcons={photos:'M3 5h18v14H3z M3 15l5-5 4 4 3-3 6 6',collections:'M3 7h7l2 2h9v11H3z M4 4h8l2 2h6',folio:'M3 4h18v16H3z M14 4v16 M5 15l3-3 3 3',site:'M3 7h18 M3 17h18 M8 4v6 M16 14v6',discussion:'M3 4h18v13H8l-5 4z'};
 const navIcon=k=>'<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="'+navIcons[k]+'"/></svg>';
@@ -37,9 +37,46 @@ function say(msg,brief=false){
 }
 const listen=(sel,evt,fn)=>{const el=$(sel);if(el)el.addEventListener(evt,async ev=>{try{await fn(ev)}catch(er){say(er.message)}})};
 async function reload(msg=''){
- try{model=await api('/api/admin?messages=none');render();say(msg)}catch(er){if(er.status===401)login();else root.textContent=er.message}
+ try{
+   model=await api('/api/admin?messages=none');
+   render();say(msg);
+   if(model.publishing)refreshPublication();
+ }catch(er){if(er.status===401)login();else root.textContent=er.message}
+}
+let publicationRefresh=0;
+async function refreshPublication(){
+ const ticket=++publicationRefresh;
+ try{
+   // The dialog can be dismissed while Cloudflare is still working.
+   while((await api('/api/admin/publication?status=only')).busy){
+     if(ticket!==publicationRefresh||!$('#header-publish'))return;
+     await new Promise(resolve=>setTimeout(resolve,1500));
+   }
+   const owner=model;
+   const fresh=await api('/api/admin?messages=none');
+   if(ticket!==publicationRefresh||model!==owner||!$('#header-publish'))return;
+   // A release can submit selections. Merge new revisions even if the
+   // publisher was opened on the homepage, without recreating a dirty form.
+   const byId=new Map(fresh.entries.map(row=>[row.id,row]));
+   let submitted=false;
+   for(const [i,old] of model.entries.entries()){
+     const row=byId.get(old.id);
+     if(!row||row.rev<old.rev)continue;
+     if(row.rev>old.rev&&['photo','collection'].includes(row.kind)){
+       model.entries[i]=row;submitted=true;
+     }else if(row.kind==='photo'){
+       old.siteStatus=row.siteStatus;old.inRelease=row.inRelease;
+     }
+   }
+   if(submitted&&!hasEdits()&&!document.querySelector('dialog[open],#edit[aria-busy=true]')&&['photos','collections'].includes(tab)){
+     render();return;
+   }
+   if(tab==='photos')refreshAfterUpload();
+ }catch{if($('#header-publish'))say('发布状态暂未同步，请刷新页面核对。')}
 }
 function login(){
+ navResize.disconnect();
+ publicationRefresh++;
  studio?.destroy();studio=null;
  if(remoteAdmin){mountEmailLogin(root,brand(),reload);return}
  root.innerHTML='<div class="login-brand">'+brand()+'</div><section class="login-wrap"><div class="login-art" aria-hidden="true"></div><section class="login"><h1>登录摄影工作室</h1><p>打开项目内的 <code>.local/admin-password.txt</code>，输入首次启动时生成的本机口令。</p><form id="login"><label>管理口令<input name="password" type="password" required autocomplete="current-password"></label><button class="solid">登录</button></form><p id="status" role="status"></p></section></section>';
@@ -52,7 +89,7 @@ function studioToolbar(){
    <div class="header-tools">
      <button type="button" id="header-upload" class="header-upload solid" aria-haspopup="dialog"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3m-4.5 4.5L12 3l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>上传照片</button>
      <button type="button" id="header-publish" aria-haspopup="dialog"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m21 3-6.4 18-4-7.6L3 9.4 21 3Zm0 0L10.6 13.4"/></svg>发布到主站</button>
-     <a class="visit-site" href="${previewHome}" target="_blank" rel="noopener">站点预览 ${icon('out',14)}</a>
+     <a class="visit-site" href="${previewHome}" target="_blank" rel="noopener" title="查看已提交的内容。待发布选片可在「发布到主站」中预览。">站点预览 ${icon('out',14)}</a>
    </div>
  </header>`;
 }
@@ -62,18 +99,31 @@ function render(keepOrder=false){
  studio?.destroy();studio=null;formDirty=false;syncPlacement=()=>{};refreshAfterUpload=()=>{};
  const nav=(keys)=>keys.map(k=>'<button type="button" data-tab="'+k+'" aria-current="'+(k===tab?'page':'false')+'">'+navIcon(k)+'<span>'+tabs[k]+'</span></button>').join('');
  const liveHome=get('folio')?.live;
- const hero=liveHome&&get(studioCarousel(liveHome,model.entries).rows.find(r=>r.photo)?.id);
+ const hero=liveHome&&get(studioCarousel(liveHome,model.entries,{includeQueued:false}).rows.find(r=>r.photo)?.id);
  if(hero)document.body.style.setProperty('--workspace-image','url("'+media(hero.id)+'")');
  root.innerHTML='<div class="shell"><aside class="sidebar">'+brand()+'<nav class="side" aria-label="工作室导航"><div class="nav-label">内容管理</div>'+nav(['folio','collections','photos'])+'<div class="nav-label">设置</div>'+nav(['site','discussion'])+'</nav><div class="side-foot">'+(hero?'<a href="/" class="current-cover"><img alt="" src="'+media(hero.id)+'"><span><small>当前首页首图</small><strong>'+e(hero.live?.title||hero.draft.title)+'</strong></span></a>':'')+'<button type="button" id="logout">退出登录</button></div></aside><section class="panel" data-panel="'+tab+'">'+studioToolbar()+'<div class="page-heading"><div><h1>'+tabs[tab]+'</h1><p>'+hints[tab]+'</p></div><div class="page-actions"></div></div><p id="status" role="status"></p><div id="region"></div></section></div>';
  root.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(b.dataset.tab===tab||!canLeave())return;tab=b.dataset.tab;history.replaceState(null,'','#'+tab);render()});listen('#logout','click',async()=>{if(!canLeave())return;await api('/api/logout','POST');login()});
  $('#header-upload').onclick=()=>launchUpload();
- $('#header-publish').onclick=()=>openPublication({dirty:hasEdits()});
+ $('#header-publish').onclick=()=>openPublication({dirty:hasEdits(),entries:model.entries,previewHome,onSettled:refreshPublication});
  if(remoteAdmin){
    for(const link of root.querySelectorAll('.current-cover,.brand'))link.href=previewHome;
  }
  if(tab==='discussion')discussion();else editor(false,pending);
  showChoices(root);
+ navResize.disconnect();
+ navResize.observe(root.querySelector('.side'));
+ revealActiveTab();
 }
+
+function revealActiveTab(){
+ const nav=root.querySelector('.side'),active=nav?.querySelector('[aria-current=page]');
+ if(!active||nav.scrollWidth<=nav.clientWidth)return;
+ const bounds=nav.getBoundingClientRect(),box=active.getBoundingClientRect();
+ if(box.right>bounds.right)nav.scrollLeft+=box.right-bounds.right+6;
+ else if(box.left<bounds.left)nav.scrollLeft-=bounds.left-box.left+6;
+}
+// Loading the message list can add a scrollbar without resizing the window.
+const navResize=new ResizeObserver(revealActiveTab);
 
 function matchesPlacement(base,result,destination,photos){
  if(base.id!==result.entry.id)return false;
@@ -90,44 +140,39 @@ function cacheEntry(entry){
  const index=model.entries.findIndex(item=>item.id===entry.id);
  if(index<0)model.entries.push(entry);else if(model.entries[index].rev<=entry.rev)model.entries[index]=entry;
 }
+function syncQueue(ids){
+ if(!ids)return;
+ const queued=new Set(ids);
+ for(const row of all('photo'))row.inRelease=queued.has(row.id);
+}
 function themeOrder(){
  const f=get('folio').draft;
  return [...new Set([...f.plates,...f.details].map(c=>c.target).concat(all('theme').map(t=>t.id)))].map(get).filter(Boolean);
 }
-function sectionPath(c){
- return (get(c.draft.themeId)?.draft.title||'待归类')+' › '+c.draft.title;
-}
 function sectionOptions(photoId=''){
  const occupied=photoId&&all('collection').some(c=>c.draft.photos.includes(photoId)||c.live?.photos.includes(photoId));
  if(occupied)return '';
- return '<optgroup label="主题下的子版块">'+all('collection').map(c=>'<option value="'+e(c.id)+'">'+e(sectionPath(c))+'</option>').join('')+'</optgroup>';
+ return '<optgroup label="主题下的子版块">'+[...sectionDirectory(model.entries).values()].map(sectionOption).join('')+'</optgroup>';
 }
-function sectionDestination(c){
- const layout=get('layout')?.live;
- const visible=Boolean(c.live&&layout?.collections.includes(c.id));
- const hidden=!visible&&Boolean(c.live||layout?.order?.includes(c.id));
- // Publication can still use the submitted names when a rename is only a draft.
- const submittedName=c.live&&[get(c.live.themeId)?.live?.title,c.live.title].filter(Boolean).join(' › ');
- return {kind:'section',id:c.id,name:sectionPath(c),submittedName,pendingPreview:visible,hidden,draft:!c.live};
+function uploadDestinations(){
+ return destinationsFor(model.entries);
 }
 function launchUpload(initialDestination=''){
- const home=get('folio')?.draft;
- const destinations=all('collection').map(sectionDestination);
- for(const m of home?.modules||[]){
-   destinations.push({kind:'module',id:'module:'+m.id,name:m.title,hidden:home.hiddenModules?.includes(m.id)});
- }
+ if(document.querySelector('.upload-dialog'))return;
  openUpload({
-   initialDestination,destinations,
-   onPhoto:cacheEntry,canView:()=>canLeave(),
-   async place(destination,photos){
+   initialDestination,destinations:uploadDestinations(),
+   onPhoto:cacheEntry,canView:()=>canLeave(),canReview:()=>!hasEdits(),
+   readSection:(id,order)=>readUploadSnapshot(id,order,model.entries),
+   async place(destination,photos,batch,order){
      if(studio&&destination.startsWith('module:')){
        const target=studio.read().modules.find(m=>m.id===destination.slice(7));
        if(target&&mergeUploadOrder(target.photos,photos).length>MAX_GALLERY_PHOTOS)throw Error('该模块最多放 500 张照片。已上传的照片保存在作品库。');
      }
-     const result=await api('/api/admin/upload-placement','POST',{destination,photos});
-     syncPlacement(result,destination,photos);cacheEntry(result.entry);return result;
+     const result=await api('/api/admin/upload-placement','POST',{destination,photos,batch,order},AbortSignal.timeout(30000));
+     syncPlacement(result,destination,result.order||photos);cacheEntry(result.entry);syncQueue(result.queuedPhotos);
+     return result;
    },
-   onDone(ids,inspect){
+   onDone(ids,inspect,review,hadDeletions){
      rememberUpload(ids,inspect);
      if(inspect&&ids.length){
        tab='photos';selection.photos=ids[0];
@@ -135,9 +180,11 @@ function launchUpload(initialDestination=''){
        $('#last-upload').focus({preventScroll:true});
        $('.library-summary').scrollIntoView({block:'start'});
      }else{
-       if(ids.length&&!hasEdits())render();
-       else if(ids.length)refreshAfterUpload();
+       if(ids.length||hadDeletions){
+         if(!hasEdits())render();else refreshAfterUpload();
+       }
        $('#header-upload')?.focus({preventScroll:true});
+       if(review)$('#header-publish')?.click();
      }
    }
  });
@@ -175,18 +222,14 @@ function openSection(themeId,entryId){
   $('.theme-manager header:nth-of-type(2)')?.scrollIntoView({block:'start'});
 }
 function libraryLinks(id){
-  const assigned=all('collection').filter(c=>c.draft.photos.includes(id));
-  const links=assigned.map(c=>`<button type="button" data-open-section="${e(c.id)}">${e(sectionPath(c))} ${icon('right',13)}</button>`);
+  const collections=all('collection');
+  const directory=sectionDirectory(model.entries);
+  const assigned=collections.filter(c=>c.draft.photos.includes(id)).map(c=>directory.get(c.id));
+  const links=assigned.map(c=>`<button type="button" data-open-section="${e(c.id)}">${e(sectionLabel(c))} ${icon('right',13)}</button>`);
   const f=get('folio')?.draft;
   if(f){
-    const excluded=new Set([...(f.removedModules||[]),...(f.hiddenModules||[])]);
-    const badge=(key,title,hidden=false)=>links.push('<span>'+e(title)+(hidden||excluded.has(key)?' · 隐藏':'')+'</span>');
-    const slide=studioCarousel(f,model.entries).rows.find(r=>r.id===id);
-    if(slide)badge('hero',slide.automatic?'首页轮播 · 子版块封面':'首页轮播');
-    for(const m of f.modules||[])if(m.photos.includes(id))badge(m.id,'首页 › '+m.title);
-    for(const key of ['plates','details'])for(const card of f[key]){
-      if(card.image===id)badge(key,'首页卡片 › '+(get(card.target)?.draft.title||card.title),!card.visible);
-    }
+    const placements=homePlacements(f,model.entries,studioCarousel(f,model.entries).rows);
+    for(const label of placements.get(id)||[])links.push('<span>'+e(label)+'</span>');
   }
   return links.join('')||'仅存作品库，尚未安排展示位置。';
 }
@@ -237,7 +280,10 @@ function editor(keepLibrary=false,pending){
  }else r=get(tab);
  const d=r?.draft;let fields='';
  if(d&&tab==='folio')fields='<div class="folio-config"></div>';
- if(r?.kind==='photo')fields=photoFields(r);
+ // Homepage slots are positional. Keep their displayed revision until the
+ // controls themselves are redrawn, even when an upload refreshes the cache.
+ let placementBase;
+ if(r?.kind==='photo'){placementBase=get('folio');fields=photoFields(r)}
  if(r?.kind==='theme')fields=text('title',homeCard(get('folio').draft,r.id)?'主题名称（同步首页卡片）':'主题名称',d.title,32,true)+area('intro','主题简介',d.intro,1500);
  if(r?.kind==='collection'){
    fields=sectionFields(d)+`
@@ -252,8 +298,8 @@ function editor(keepLibrary=false,pending){
  if(keepLibrary){reg.querySelector('#edit').outerHTML=markup;showChoices(reg.querySelector('#edit'))}
  else reg.innerHTML=pre+markup;
  if(tab==='collections'){
-   arrangement=mountArrangement(reg,model.entries,activeTheme,pending,(row,stage)=>{
-     cacheEntry(row);
+   arrangement=mountArrangement(reg,model.entries,activeTheme,pending,(row,stage,queuedPhotos)=>{
+     cacheEntry(row);syncQueue(queuedPhotos);
      say(stage==='publish'?'顺序与显示已提交到站点预览。':'排列草稿已保存。',true);
    });
    for(const nav of reg.querySelectorAll('.theme-manager nav')){
@@ -269,19 +315,22 @@ function editor(keepLibrary=false,pending){
    heading.className='photo-editor-heading';
    heading.innerHTML='<h2>作品资料</h2><button type="button" id="delete-photo" class="delete-control" aria-haspopup="dialog">删除图片</button>';
    $('#edit').prepend(heading);
+   const note=document.createElement('p');
+   note.className='photo-notice';note.textContent=photoNotice(r);note.hidden=!note.textContent;
+   heading.after(note);
  }
  if(tab==='folio'&&r){
    studio=mountFolioEditor($('#edit'),d,model.entries,openSection,focusTheme,cacheEntry);
    focusTheme=undefined;
  }
- const refreshLibrary=(keepEditor=true)=>mountPhotoLibrary(reg,all('photo'),all('collection'),r?.id,id=>{
+ const refreshLibrary=(afterEdit=true)=>mountPhotoLibrary(reg,all('photo'),all('collection'),r?.id,id=>{
    if(selection.photos!==id){
      if(!canLeave())return false;
      selection.photos=id;formDirty=false;say('');editor(true);
    }
    $('#edit')?.scrollIntoView({block:'start'});
    return true;
- },sectionPath,c=>openSection(c.draft.themeId,c.id),keepEditor);
+ },sectionDirectory(model.entries),c=>openSection(c.draft.themeId,c.id),afterEdit,()=>formDirty);
  if(tab==='photos'){
    if(!keepLibrary)refreshLibrary(false);
    refreshAfterUpload=refreshLibrary;
@@ -326,16 +375,19 @@ function editor(keepLibrary=false,pending){
    try{
      if(get(slot)?.kind==='collection'){
        const result=await api('/api/admin/upload-placement','POST',{destination:slot,photos:[r.id]});
-       cacheEntry(result.entry);
+       cacheEntry(result.entry);syncQueue(result.queuedPhotos);
        if(!placement.isConnected)return;
-       feedback.textContent='已加入子版块。'+uploadRoute(sectionDestination(result.entry),result.pendingPreview).hint;
+       const target=uploadDestinations().find(o=>o.id===slot);
+       const renamed=target.submittedName&&target.submittedName!==target.name;
+       feedback.textContent=result.pendingPreview&&!renamed?'':uploadRoute(target,result.pendingPreview).hint;
        refreshLibrary();
      }else{
-       await savePlacement(get('folio'),slot,[r.id]);
+       await savePlacement(placementBase,slot,[r.id]);
        if(!placement.isConnected)return;
        feedback.textContent='已加入首页草稿，请在「首页编排」提交到预览。';
      }
      $('.owner-links').innerHTML=libraryLinks(r.id);
+     placementBase=get('folio');
      placement.innerHTML=placementFields(r);showChoices(placement);
    }
    catch(error){feedback.textContent=error.message}
@@ -380,12 +432,17 @@ function editor(keepLibrary=false,pending){
  listen('#new-collection','click',async ev=>{
    if(creatingSeries||ev.detail>1||!canLeave())return;
    const button=ev.currentTarget;
-   creatingSeries=true;button.disabled=true;pendingSeriesId||=crypto.randomUUID();
+   creatingSeries=true;button.disabled=true;
    try{
-     const {id}=await api('/api/admin/collections','POST',{title:'新子版块',themeId:activeTheme,intro:'',photos:[],cover:'',creationId:pendingSeriesId});
+     const themeId=activeTheme;
+     const title=await requestSectionName(get(themeId).draft.title);
+     if(!title||!button.isConnected)return;
+     if(pendingSeries?.title!==title||pendingSeries.themeId!==themeId)
+       pendingSeries={title,themeId,creationId:crypto.randomUUID()};
+     const {id}=await api('/api/admin/collections','POST',{...pendingSeries,intro:'',photos:[],cover:''});
+     pendingSeries=undefined;
      selection.collections=id;
-     await reload('已创建子版块草稿。');pendingSeriesId='';
-     if(tab==='collections')$('#edit input[name=title]')?.select();
+     await reload('已创建子版块草稿。');
    }finally{creatingSeries=false;button.disabled=false}
  });
  if(!r)return;
@@ -397,6 +454,26 @@ function editor(keepLibrary=false,pending){
    const picker=$('.section-library');
    let refreshPicker;
    mountSectionTools($('#edit'),themeOrder());
+   listen('#delete-section','click',async ev=>{
+     const trigger=ev.currentTarget;
+     if(saving||trigger.disabled)return;
+     if(arrangement?.dirty()){arrangement.remind();return}
+     if(formDirty){
+       say('请先保存子版块的修改，再核对删除内容。');
+       $('#status').scrollIntoView({block:'nearest'});return;
+     }
+     const choice=sectionDirectory(model.entries).get(r.id);
+     if(!choice){say('这个子版块已被删除，请刷新页面。');return}
+     if(!await confirmSectionRemoval(r,choice)||!trigger.isConnected)return;
+     root.inert=true;
+     try{
+       await api('/api/admin/collections/'+encodeURIComponent(r.id),'DELETE',{rev:r.rev});
+       selection.collections=undefined;
+       await reload('已删除子版块「'+sectionLabel(choice)+'」，作品库中的照片已保留。');
+     }catch(err){say(err.message)}
+     finally{root.inert=false}
+     $('#status')?.scrollIntoView({block:'nearest'});
+   });
    const arrange=$('#arrange-section'),pick=$('#pick-series');
    function showPicker(open){
      board.hidden=open;picker.hidden=!open;
@@ -440,7 +517,7 @@ function editor(keepLibrary=false,pending){
          if(saving||photo?.kind!=='photo')return;
          const next=editOrder.find(key=>key!==id);
          const confirmed=await confirmPhotoAction(photo,{
-           kind:'detach',section:form.elements.namedItem('title').value.trim()||r.draft.title,
+           kind:'detach',section:sectionLabel(sectionDirectory(model.entries).get(r.id)||{},form.elements.namedItem('title').value.trim()||r.draft.title),
            nextCover:cover!==id?'':next?'封面将改为「'+get(next).draft.title+'」。':'移出后，本版块将没有作品和封面。'
          });
          if(!confirmed||!board.isConnected||editOrder[i]!==id||saving)return;
@@ -505,7 +582,7 @@ function editor(keepLibrary=false,pending){
   saving=true;
   const manager=form.parentElement.querySelector('.theme-manager');
   if(manager)manager.inert=true;
-  const actions=[...document.querySelectorAll('[data-action],#hide,#delete-photo,#section-visibility')];
+  const actions=[...document.querySelectorAll('[data-action],#hide,#delete-photo,#delete-section,#section-visibility')];
   actions.forEach(b=>b.disabled=true);
   form.setAttribute('aria-busy','true');
   try{
@@ -514,12 +591,14 @@ function editor(keepLibrary=false,pending){
       const index=model.entries.findIndex(item=>item.id===entry.id);
       if(index>=0&&model.entries[index].rev<=entry.rev)model.entries[index]=entry;
     }
+    syncQueue(result.queuedPhotos);
     if(!form.isConnected)return;
     r=result.entries.find(entry=>entry.id===r.id);
-    const message={draft:'草稿已保存。',publish:'已提交到站点预览。',hide:'已下架。'}[action];
+    const message={draft:'草稿已保存。',publish:'已提交到站点预览。',hide:'已从站点预览移除。'}[action];
     if(r.kind==='photo'){
       const hide=form.querySelector('#hide');
       hide.hidden=!r.live;hide.textContent='下架「'+(r.live?.title||r.draft.title)+'」';
+      updatePhotoAction();
       refreshLibrary();
       if(action==='publish')say('');else say(message,true);
       return;
@@ -551,8 +630,14 @@ function editor(keepLibrary=false,pending){
    const photo=get(button.dataset.deletePhoto||r.id);
    if(photo?.kind!=='photo')return;
    if(formDirty&&photo.id!==r.id){
-     say('「'+r.draft.title+'」还有未保存的修改，请先保存草稿。');
-     $('#status').scrollIntoView({block:'center'});return;
+     if(form.hidden){
+       const back=reg.querySelector('.library-outside button');
+       back?.scrollIntoView({block:'center'});back?.focus({preventScroll:true});
+     }else{
+       say('「'+r.draft.title+'」还有未保存的修改，请先保存草稿。');
+       $('#status').scrollIntoView({block:'center'});
+     }
+     return;
    }
    const confirmed=await confirmPhotoAction(photo,{kind:'delete',entries:model.entries});
    if(!confirmed||!form.isConnected||tab!=='photos'||saving)return;
@@ -585,7 +670,10 @@ function discussion(){
      const data=await api('/api/admin/messages?status='+messageFilter+'&page='+messagePage);
      if(ticket!==request||!list.isConnected)return;
      messagePage=data.page;
-     list.innerHTML=data.messages.map(m=>'<div class="msg"><small>'+e(m.photo==='site'?'首页留言':get(m.photo)?.draft.title||'作品留言')+' · '+states[m.status]+'</small><p>'+e(m.name)+'　'+e(m.body)+'</p><button data-msg="'+e(m.id)+'" data-state="approved">通过</button> <button data-msg="'+e(m.id)+'" data-state="rejected">撤下</button></div>').join('')||'<p class="note">暂无'+(messageFilter==='all'?'':states[messageFilter])+'留言。</p>';
+     list.innerHTML=data.messages.map(m=>{
+       const action=(state,label)=>m.status===state?'':'<button data-msg="'+e(m.id)+'" data-state="'+state+'">'+label+'</button>';
+       return '<div class="msg" data-status="'+e(m.status)+'"><small>'+e(m.photo==='site'?'首页留言':get(m.photo)?.draft.title||'作品留言')+' · '+states[m.status]+'</small><p>'+e(m.name)+'　'+e(m.body)+'</p>'+action('approved','通过')+' '+action('rejected','撤下')+'</div>';
+     }).join('')||'<p class="note">暂无'+(messageFilter==='all'?'':states[messageFilter])+'留言。</p>';
      if(data.pages>1)pager.innerHTML='<button type="button" data-page="'+(data.page-1)+'" '+(data.page===1?'disabled':'')+'>上一页</button><span>'+data.page+' / '+data.pages+' · '+data.total+' 条</span><button type="button" data-page="'+(data.page+1)+'" '+(data.page===data.pages?'disabled':'')+'>下一页</button>';
    }catch(err){
      if(ticket!==request||!list.isConnected)return;
@@ -608,14 +696,37 @@ function discussion(){
    const controls=button.closest('.msg').querySelectorAll('button');
    controls.forEach(b=>b.disabled=true);
    try{
-     await api('/api/admin/moderate','POST',{id:button.dataset.msg,status:button.dataset.state});
-     if(list.isConnected){await loadMessages();if(list.isConnected)say('已更新。')}
-   }catch(err){if(list.isConnected)say(err.message)}
+     await api('/api/admin/moderate','POST',{id:button.dataset.msg,status:button.dataset.state,expectedStatus:button.closest('.msg').dataset.status});
+     if(list.isConnected){await loadMessages();if(list.isConnected)say('')}
+   }catch(err){
+     if(err.status===409&&list.isConnected)await loadMessages();
+     if(list.isConnected){
+       say(err.message);
+       $('#status').scrollIntoView({block:'nearest'});
+     }
+   }
    finally{controls.forEach(b=>b.disabled=false)}
  };
- const setDiscussion=async value=>{try{await api('/api/admin/discussion','POST',value);await reload('已更新。')}catch(err){await reload(err.message)}};
- $('#global-discussion').onchange=ev=>setDiscussion({enabled:ev.target.checked});
- document.querySelectorAll('[data-disc]').forEach(b=>b.onchange=()=>setDiscussion({id:b.dataset.disc,enabled:b.checked}));
+ async function setDiscussion(input){
+   const id=input.dataset.disc,enabled=input.checked,owner=model;
+   input.disabled=true;
+   try{
+     await api('/api/admin/discussion','POST',{id,enabled});
+     if(id){
+       const closed=new Set(owner.closed);
+       if(enabled)closed.delete(id);else closed.add(id);
+       owner.closed=[...closed];
+     }else owner.discussion=enabled;
+     if(owner===model&&tab==='discussion'){
+       const current=id?document.querySelector('[data-disc="'+CSS.escape(id)+'"]'):$('#global-discussion');
+       if(current)current.checked=enabled;
+     }
+   }catch(err){
+     input.checked=!enabled;
+     if(input.isConnected){say(err.message);$('#status').scrollIntoView({block:'nearest'})}
+   }finally{input.disabled=false}
+ }
+ for(const input of document.querySelectorAll('#global-discussion,[data-disc]'))input.onchange=()=>setDiscussion(input);
  loadMessages();
 }
 if(location.hash==='#layout')history.replaceState(null,'','#collections');

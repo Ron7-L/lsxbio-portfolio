@@ -47,7 +47,7 @@ test('homepage and individual photo feeds respect publication, moderation, repor
   assert.deepEqual(await get(legacy),[]);
   const pending=await (await fetch(origin+'/api/admin/messages?status=pending',{headers:{Cookie:cookie}})).json();
   assert.deepEqual(pending.messages.map(m=>m.photo).sort(),['site',one.id].sort());
-  for(const {id} of pending.messages)assert.equal((await admin('moderate',{id,status:'approved'})).status,200);
+  for(const {id,status} of pending.messages)assert.equal((await admin('moderate',{id,status:'approved',expectedStatus:status})).status,200);
   const site=(await get(home)).messages;
   assert.equal(site.length,2);
   assert.equal(site.find(m=>m.photo==='site').name,'访客');
@@ -67,6 +67,17 @@ test('homepage and individual photo feeds respect publication, moderation, repor
   try{db.prepare('UPDATE entries SET live=NULL WHERE id=?').run(one.id)}finally{db.close()}
   assert.equal((await fetch(origin+single)).status,404);
   assert.deepEqual((await get(home)).messages.map(m=>m.photo),['site']);
-  await post('/api/report',{id:site.find(m=>m.photo==='site').id});
+  const id=site.find(m=>m.photo==='site').id;
+  await post('/api/report',{id});
+  for(const expectedStatus of [undefined,'pending','approved']){
+    assert.equal((await admin('moderate',{id,status:'approved',expectedStatus})).status,409);
+  }
+  assert.equal((await admin('moderate',{id,status:'rejected',expectedStatus:'approved'})).status,409);
+  const reports=await (await fetch(origin+'/api/admin/messages?status=reported',{headers:{Cookie:cookie}})).json();
+  assert.deepEqual(reports.messages.map(m=>m.id),[id]);
+  assert.deepEqual((await get(home)).messages,[]);
+  const pair=await Promise.all(['rejected','approved'].map(status=>admin('moderate',{id,status,expectedStatus:'reported'})));
+  assert.deepEqual(pair.map(r=>r.status).sort(),[200,409]);
+  if(pair[1].ok)assert.equal((await admin('moderate',{id,status:'rejected',expectedStatus:'approved'})).status,200);
   assert.deepEqual((await get(home)).messages,[]);
 });

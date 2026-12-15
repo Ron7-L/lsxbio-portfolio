@@ -1,21 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {homeCard,linkedNames,sectionsFor,themeManager,sectionFields} from '../public/section-manager.js';
-import {sectionLibraryRows,deletionImpact,photoFieldsValue} from '../public/library.js';
+import {sectionLibraryRows,deletionImpact,photoFieldsValue,sectionChoices,sectionOption,sectionChoiceContent,sectionLabel} from '../public/library.js';
 import {uploadRoute} from '../public/upload-dialog.js';
+import {fileProblem} from '../public/media-picker.js';
 import {studioCatalog} from '../public/studio-preview.js';
 import {initialFolio} from '../lib/folio.mjs';
 import {arrangeSections,includeSection,sectionPlan} from '../public/section-order.js';
 import {carouselRows} from '../public/carousel.js';
 
 const entry=(kind,id,draft,live=draft)=>({kind,id,draft,live});
+test('same-path choices keep distinct IDs, stable numbers, counts and safe cover thumbnails',()=>{
+  const section=(id,theme,photos=[],cover='')=>entry('collection',id,{theme,title:'<山谷>',photos,cover});
+  const data=[section('a','山野'),section('b','水色'),section('c','山野',['p','q'],'q'),section('d','山野'),section('e','山野',['r'],'removed')];
+  const choices=sectionChoices(data,c=>c.draft.theme+' › '+c.draft.title);
+  const [a,b,c,d,e]=choices;
+  assert.deepEqual(choices.map(o=>o.detail),['01 · 0 幅',undefined,'02 · 2 幅','03 · 0 幅','04 · 1 幅']);
+  assert.notEqual(sectionLabel(a),sectionLabel(d));
+  assert.equal(sectionLabel(b),'水色 › <山谷>');
+  assert.equal(e.thumb,'r');
+  assert.match(sectionOption(c),/value="c".*data-thumb="q".*02 · 2 幅/);
+  assert.doesNotMatch(sectionOption(b),/data-thumb|<山谷>/);
+  assert.doesNotMatch(sectionChoiceContent(a),/<img|<山谷>/);
+  assert.match(sectionChoiceContent(c),/\/media\/q\/thumb.*&lt;山谷&gt;.*02 · 2 幅/);
+  assert.equal(uploadRoute({...c,submittedName:c.name,pendingPreview:true}).path,sectionLabel(c));
+  assert.doesNotMatch(uploadRoute({...c,submittedName:c.name,pendingPreview:true}).hint,/改名/);
+});
 test('upload receipts distinguish library drafts, section visibility and home modules',()=>{
   const library=uploadRoute();
-  assert.equal(library.path,'作品库 › 未公开');
+  assert.equal(library.path,'作品库 › 仅草稿');
+  assert.ok(library.hint.includes(library.path));
   assert.match(library.hint,/不会自动发布/);
   const section={kind:'section',name:'山水风光 › 云南风光',pendingPreview:true};
   assert.equal(uploadRoute(section).path,section.name);
   assert.match(uploadRoute(section).hint,/核对新增作品/);
+  assert.match(uploadRoute(section).hint,/确认后才会公开/);
   assert.match(uploadRoute({...section,submittedName:'山水风光 › 旧名称'}).hint,/山水风光 › 旧名称.*改名/);
   assert.match(uploadRoute(section,false).hint,/主题与子版块.*提交到预览/);
   assert.match(uploadRoute({...section,hidden:true},false).hint,/恢复展示/);
@@ -23,6 +42,15 @@ test('upload receipts distinguish library drafts, section visibility and home mo
   assert.equal(uploadRoute(home).path,'首页编排 › 精选');
   assert.match(uploadRoute(home).hint,/提交到预览/);
   assert.match(uploadRoute({...home,hidden:true}).hint,/恢复展示/);
+});
+
+test('queue catches empty, incompatible and oversized files before upload without lowering the panorama limit',()=>{
+  const image={name:'test.jpg',type:'image/jpeg',size:36*1024*1024};
+  assert.equal(fileProblem(image),'');
+  assert.equal(fileProblem({...image,type:''}),'');
+  assert.match(fileProblem({...image,size:image.size+1}),/36 MiB/);
+  assert.match(fileProblem({...image,size:0}),/为空/);
+  assert.match(fileProblem({...image,name:'sample.gif',type:'image/gif'}),/WebP/);
 });
 
 test('editing a photo keeps a custom description and follows a renamed title by default',()=>{

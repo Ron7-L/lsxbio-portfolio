@@ -14,13 +14,15 @@ export function mountArrangement(host,entries,themeId,initial,onSaved){
   const tabs=new Map([...nav.children].map(b=>[b.dataset.sectionId,b]));
   const selected=nav.querySelector('[aria-pressed=true]')?.dataset.sectionId;
   const children=entries.filter(r=>r.kind==='collection'&&(r.draft.themeId||'')===themeId);
-  const layout=()=>entries.find(r=>r.kind==='layout');
-  const saved=()=>sectionPlan(layout().draft,children);
-  let plan=initial||saved(),busy=false;
+  // The revision belongs to the values on screen. A library refresh can
+  // replace every entry while this editor still holds the previous order.
+  let base=initial?.base||structuredClone(entries.find(r=>r.kind==='layout'));
+  const saved=()=>sectionPlan(base.draft,children);
+  let plan=initial?.plan||saved(),busy=false;
   const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
   const dirty=()=>!equal(plan,saved());
   function draw(){
-    const live=sectionPlan(layout().live,children);
+    const live=sectionPlan(base.live,children);
     const before=saved();
     const unsaved=!equal(plan,before),pending=!equal(plan,live);
     const hidden=new Set(plan.hidden),wasHidden=new Set(live.hidden);
@@ -30,6 +32,7 @@ export function mountArrangement(host,entries,themeId,initial,onSaved){
     const subject=orderChanges?(visibilityChanges?'顺序与显示':'顺序'):'显示设置';
     for(const [i,id] of plan.order.entries()){
       const button=tabs.get(id);
+      if(!button)continue;
       if(nav.children[i]!==button)nav.insertBefore(button,nav.children[i]||null);
       const state=button.querySelector('[data-hidden]');
       state.hidden=!hidden.has(id)&&!wasHidden.has(id);
@@ -98,9 +101,10 @@ export function mountArrangement(host,entries,themeId,initial,onSaved){
     shell.inert=true;
     try{
       const result=await api('/api/admin/entries/layout','POST',{
-        action:'arrange',stage,themeId,rev:layout().rev,value:plan
+        action:'arrange',stage,themeId,rev:base.rev,value:plan
       });
-      onSaved(result.entries[0],stage);
+      base=structuredClone(result.entries[0]);
+      onSaved(result.entries[0],stage,result.queuedPhotos);
       plan=saved();draw();
     }catch(error){status.textContent=error.message}
     finally{busy=false;shell.inert=false}
@@ -108,7 +112,7 @@ export function mountArrangement(host,entries,themeId,initial,onSaved){
   draw();
   return {
     dirty,
-    pending:()=>dirty()?plan:undefined,
+    pending:()=>dirty()?{plan,base}:undefined,
     remind(){
       status.textContent='请先保存或撤销顺序与显示的修改。';
       bar.scrollIntoView({block:'nearest'});
