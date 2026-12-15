@@ -20,13 +20,13 @@ wsl -l -v
 sudo apt-get update
 sudo apt-get install -y git curl ca-certificates xz-utils fonts-noto-cjk
 cd ~
-git clone --branch codex/yunnan-panorama https://github.com/Ron7-L/lsxbio-portfolio.git
+git clone --branch release/v2.0.0 https://github.com/Ron7-L/lsxbio-portfolio.git
 cd ~/lsxbio-portfolio
 chmod 700 .
 sh scripts/prepare-linux.sh
 ```
 
-如果目标主机已经克隆了这个仓库，跳过 `git clone`，进入仓库后运行 `git switch codex/yunnan-panorama` 和 `git pull --ff-only`，再执行准备脚本。等脚本成功结束后再安排停本机。
+如果目标主机已经部署旧版，请跳过克隆，使用 [v2.0.0 升级说明](upgrade-v2.md)。首次迁移请等准备脚本成功结束后再停本机。
 
 ## 3. 本机停后台，目标主机接收图库
 
@@ -70,6 +70,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$PWD/scri
 验收后，通知摄影师恢复编辑。此后的原片和数据库都写在目标主机。移交本机前，先做好独立备份，再处理本机留存的原片、数据库和密钥副本。
 
 ## 更新和回退
+
+从旧部署分支或固定标签切换新版请看[目标主机升级和回退](upgrade-v2.md)。以下拉取方式只适用于同一跟踪分支的更新。
 
 今后可在其他电脑改代码、推送 GitHub。目标主机等当前上传和发布结束，在 Ubuntu 窗口依次执行：
 

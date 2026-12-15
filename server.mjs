@@ -3,7 +3,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash,createHmac,randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
 import {readFile,writeFile,rm,stat} from 'node:fs/promises';
-import {openStore} from './lib/store.mjs';
+import {openStudio,studioStorage} from './lib/studio-upgrade.mjs';
 import {createPublisher} from './lib/publication.mjs';
 import {createFiles,MAX_BYTES,MAX_PIXELS} from './lib/media.mjs';
 import {houseImages,cleanFolio} from './lib/folio.mjs';
@@ -28,12 +28,13 @@ if(withTunnel){
   if(!Number.isInteger(remotePort)||remotePort<1||remotePort>65535||remotePort===port||!remoteEmails.length||!process.env.RESEND_API_KEY){
     throw Error('请检查后台端口、授权邮箱与验证码配置。');
   }
+  const active=await studioStorage(storage);
   for(const file of ['portfolio.sqlite','admin-password.txt','tunnel/connector.json']){
-    const restored=await stat(path.join(storage,file)).catch(error=>{if(error.code!=='ENOENT')throw error});
+    const restored=await stat(path.join(file==='portfolio.sqlite'?active:storage,file)).catch(error=>{if(error.code!=='ENOENT')throw error});
     if(!restored?.isFile()||!restored.size)throw Error('请先恢复现有后台数据：'+file);
   }
 }
-const store=await openStore(root,storage);
+const store=await openStudio(root,storage);
 const publisher=createPublisher(store);
 const {db,get,add,pref,setPref}=store;
 const passFile=path.join(storage,'admin-password.txt');

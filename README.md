@@ -1,5 +1,7 @@
 # LSXBIO 自然风光摄影站
 
+已有后台升级请先看 [v2.0.0 部署和回退](docs/upgrade-v2.md)。目标主机保留自己的 `.env` 和整份 `.local`。旧库首次升级使用副本，后续改动只写入新版目录。请在完成升级后再用后台发布主站。
+
 在本目录使用 Node.js 22.13 或更高版本。首次执行 `npm install`，之后执行 `npm start`。Windows PowerShell 可用 `npm.cmd start`。保持终端运行，浏览器打开 http://127.0.0.1:8787/ 。若端口已占用，可在启动前设置 PORT 环境变量。
 
 ## 管理摄影站
@@ -34,9 +36,9 @@
 
 ## GitHub 版本管理
 
-`main` 保存已合并的版本，标签 `baseline-2026-12-01` 指向摄影站首次归档的提交。本机管理端的入口是 `server.mjs`。正式站的访客页面和水印照片在 `cloudflare/assets/`，Worker 入口是 `cloudflare/worker.mjs`。
+本次稳定版本固定在标签 `v2.0.0`，对应分支 `release/v2.0.0`。旧部署分支为 `codex/yunnan-panorama`。管理端入口是 `server.mjs`，Worker 入口是 `cloudflare/worker.mjs`。
 
-每次改版先更新本机的 `main`，再新建分支。把改动提交并推送到 GitHub 后，发起 Pull Request（合并请求），在 `Files changed` 中核对差异，确认后合并到 `main`。正式域名通过 Cloudflare 单独发布。
+后续开发从当前稳定标签创建分支，核对差异和测试后发布新标签。仓库中 `cloudflare/assets/data` 和 `media` 是历史快照。整目录部署会覆盖目标主机之后发布的内容。正式发布请用新版后台，从当前图库生成清单和展示图。
 
 在仓库目录运行以下命令，可以查看从首次归档到当前主分支的说明改动。
 

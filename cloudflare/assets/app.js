@@ -1,4 +1,5 @@
 import {themePage,sectionPage,catalogLink,photoPage} from './theme-pages.js';
+import {compatibleCatalog} from './catalog-compat.js';
 import {mountSeriesFilter} from './series-filter.js';
 import {applyType} from './composition.js';
 import {mountExhibition} from './exhibition.js';
@@ -63,7 +64,7 @@ async function route(){
  previewId='';
  document.body.classList.toggle('is-home',!name);
  if(light.open)light.close();
- try{const fresh=await api('/data/catalog.json');if(g!==generation)return;data=fresh;
+ try{const fresh=await api('/data/catalog.json');if(g!==generation)return;data=compatibleCatalog(fresh);
  $('#brand').textContent=data.site.name;$('.footer-brand').textContent=data.site.name;$('#copyright').textContent='© '+new Date().getFullYear()+' '+data.site.copyright;
  document.querySelectorAll('[data-nav]').forEach(n=>n.classList.toggle('active',n.dataset.nav===(name==='about'?'about':name?'works':'home')));
  document.title=(name==='photo'?photo(id)?.title:name==='theme'?data.themes.find(t=>t.id===id)?.title:name==='series'?data.collections.find(c=>c.id===id)?.title:name==='about'?'关于':'自然风光摄影')+' · '+data.site.name;
